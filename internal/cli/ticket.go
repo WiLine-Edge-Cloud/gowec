@@ -186,7 +186,7 @@ func ticketCommentCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			out, err := c.CommentTicket(cmd.Context(), id, wec.TicketMessage{Body: message})
+			out, err := c.CommentTicket(cmd.Context(), id, wec.TicketMessage{Body: message}, r.idempotencyKey())
 			if err != nil {
 				return err
 			}

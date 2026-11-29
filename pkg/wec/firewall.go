@@ -68,13 +68,14 @@ func (c *Client) FindNetworkACL(ctx context.Context, acl string) (*NetworkACL, e
 	return findRef(all, acl, "acl", func(a NetworkACL) (string, string) { return a.ID, a.Name })
 }
 
-// CreateNetworkACL creates a network ACL in a VPC (id).
-func (c *Client) CreateNetworkACL(ctx context.Context, vpcID, name, description string) (*JobAccepted, error) {
+// CreateNetworkACL creates a network ACL in a VPC (id). It needs an
+// idempotency key, so a retry can't make the ACL twice.
+func (c *Client) CreateNetworkACL(ctx context.Context, vpcID, name, description, idemKey string) (*JobAccepted, error) {
 	body := map[string]string{"vpc_id": vpcID, "name": name}
 	if description != "" {
 		body["description"] = description
 	}
-	return c.machineAction(ctx, http.MethodPost, "/network-acls", nil, body, "")
+	return c.machineAction(ctx, http.MethodPost, "/network-acls", nil, body, idemKey)
 }
 
 // UpdateNetworkACL renames a network ACL (id); description may be empty.
@@ -96,9 +97,10 @@ func (c *Client) ListACLRules(ctx context.Context, aclID string) ([]ACLRule, err
 	return listAll[ACLRule](ctx, c, aclPath(aclID)+"/rules", ListOptions{})
 }
 
-// AddACLRule adds a rule to a network ACL (id).
-func (c *Client) AddACLRule(ctx context.Context, aclID string, rule ACLRuleSpec) (*JobAccepted, error) {
-	return c.machineAction(ctx, http.MethodPost, aclPath(aclID)+"/rules", nil, rule, "")
+// AddACLRule adds a rule to a network ACL (id). It needs an idempotency key,
+// so a retry can't add the rule twice.
+func (c *Client) AddACLRule(ctx context.Context, aclID string, rule ACLRuleSpec, idemKey string) (*JobAccepted, error) {
+	return c.machineAction(ctx, http.MethodPost, aclPath(aclID)+"/rules", nil, rule, idemKey)
 }
 
 // UpdateACLRule replaces a network ACL rule (ids) with rule.
@@ -168,9 +170,10 @@ func (c *Client) FindSecurityGroup(ctx context.Context, group string) (*Security
 	return findRef(all, group, "group", func(g SecurityGroup) (string, string) { return g.ID, g.Name })
 }
 
-// CreateSecurityGroup creates a security group.
-func (c *Client) CreateSecurityGroup(ctx context.Context, name string) (*JobAccepted, error) {
-	return c.machineAction(ctx, http.MethodPost, "/security-groups", nil, map[string]string{"name": name}, "")
+// CreateSecurityGroup creates a security group. It needs an idempotency key,
+// so a retry can't make the group twice.
+func (c *Client) CreateSecurityGroup(ctx context.Context, name, idemKey string) (*JobAccepted, error) {
+	return c.machineAction(ctx, http.MethodPost, "/security-groups", nil, map[string]string{"name": name}, idemKey)
 }
 
 // DeleteSecurityGroup deletes a security group (id).
@@ -179,9 +182,10 @@ func (c *Client) DeleteSecurityGroup(ctx context.Context, groupID string) (*JobA
 }
 
 // AddSecurityGroupRule allows traffic in a direction, ingress or egress, on
-// a security group (id).
-func (c *Client) AddSecurityGroupRule(ctx context.Context, groupID, direction string, rule SecurityGroupRuleSpec) (*JobAccepted, error) {
-	return c.machineAction(ctx, http.MethodPost, "/security-groups/"+PathEscape(groupID)+"/"+direction+"-rules", nil, rule, "")
+// a security group (id). It needs an idempotency key, so a retry can't add
+// the rule twice.
+func (c *Client) AddSecurityGroupRule(ctx context.Context, groupID, direction string, rule SecurityGroupRuleSpec, idemKey string) (*JobAccepted, error) {
+	return c.machineAction(ctx, http.MethodPost, "/security-groups/"+PathEscape(groupID)+"/"+direction+"-rules", nil, rule, idemKey)
 }
 
 // DeleteSecurityGroupRule removes an ingress or egress rule (id).

@@ -123,7 +123,7 @@ func aclCreateCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			accepted, err := c.CreateNetworkACL(cmd.Context(), v.ID, name, description)
+			accepted, err := c.CreateNetworkACL(cmd.Context(), v.ID, name, description, r.idempotencyKey())
 			if err != nil {
 				return err
 			}
@@ -386,7 +386,7 @@ func aclRuleAddCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			accepted, err := c.AddACLRule(cmd.Context(), a.ID, spec)
+			accepted, err := c.AddACLRule(cmd.Context(), a.ID, spec, r.idempotencyKey())
 			if err != nil {
 				return err
 			}
@@ -564,7 +564,7 @@ func sgCreateCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			accepted, err := c.CreateSecurityGroup(cmd.Context(), name)
+			accepted, err := c.CreateSecurityGroup(cmd.Context(), name, r.idempotencyKey())
 			if err != nil {
 				return err
 			}
@@ -687,7 +687,7 @@ func sgRuleAddCmd(r *run) *cobra.Command {
 				// CloudStack refuses a security group rule without one (431).
 				spec.CIDR = "0.0.0.0/0"
 			}
-			accepted, err := c.AddSecurityGroupRule(cmd.Context(), g.ID, f.traffic, spec)
+			accepted, err := c.AddSecurityGroupRule(cmd.Context(), g.ID, f.traffic, spec, r.idempotencyKey())
 			if err != nil {
 				return err
 			}

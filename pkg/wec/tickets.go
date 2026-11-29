@@ -97,10 +97,10 @@ func (c *Client) CreateTicket(ctx context.Context, body NewTicket, idemKey strin
 	return &t, err
 }
 
-// CommentTicket adds a message to one of the account's tickets. The route
-// takes no idempotency key, so it is sent once, never retried.
-func (c *Client) CommentTicket(ctx context.Context, id int, msg TicketMessage) (map[string]any, error) {
+// CommentTicket adds a message to one of the account's tickets. It needs an
+// idempotency key, so a retry can't post the message twice.
+func (c *Client) CommentTicket(ctx context.Context, id int, msg TicketMessage, idemKey string) (map[string]any, error) {
 	var out map[string]any
-	err := c.Do(ctx, http.MethodPost, ticketPath(id)+"/comments", msg, &out, nil)
+	err := c.Do(ctx, http.MethodPost, ticketPath(id)+"/comments", msg, &out, &RequestOptions{IdempotencyKey: idemKey})
 	return out, err
 }
