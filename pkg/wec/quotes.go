@@ -30,6 +30,13 @@ func (c *Client) QuoteAddress(ctx context.Context, vpcID, machineID string) (*Mo
 	return &out, c.get(ctx, "/addresses/quote", q, &out)
 }
 
+// QuoteLoadBalancer prices creating a load balancer in vpcID: on prepaid, a
+// month of its new public address. An API without the route answers 404.
+func (c *Client) QuoteLoadBalancer(ctx context.Context, vpcID string) (*MonthQuote, error) {
+	var out MonthQuote
+	return &out, c.get(ctx, lbPath(vpcID, "")+"/quote", nil, &out)
+}
+
 // QuoteBackups prices turning a machine's backups on (name or id).
 func (c *Client) QuoteBackups(ctx context.Context, machine string) (*MonthQuote, error) {
 	var out MonthQuote
