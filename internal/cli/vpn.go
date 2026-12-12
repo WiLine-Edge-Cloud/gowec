@@ -404,7 +404,7 @@ func (r *run) waitOperation(ctx context.Context, c *wec.Client, op *wec.Operatio
 	if op.Status == "failed" {
 		return fmt.Errorf("%s", dash(op.ErrorDetail))
 	}
-	return r.show(op, []string{op.OperationID}, func() string { return ui.Success(done) + "\n" })
+	return r.show(op, []string{op.OperationID}, func() string { return ui.Success(done) + "\n" + warnings(op) })
 }
 
 func vpnLinkCmd(r *run) *cobra.Command {
