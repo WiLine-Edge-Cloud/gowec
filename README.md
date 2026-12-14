@@ -22,6 +22,7 @@ It works two ways:
 - [Commands](#commands)
 - [Spending and deleting](#spending-and-deleting)
 - [Output, errors and exit codes](#output-errors-and-exit-codes)
+- [AI agents](#ai-agents)
 - [Scripts and CI](#scripts-and-ci)
 - [Known limits](#known-limits)
 - [Development](#development)
@@ -417,6 +418,23 @@ gowec never turns one into the other for you, because a plan delete moves money.
 | 1 | The API refused, a job failed, or you answered no |
 | 2 | The command was wrong (unknown command or flag, missing argument), or it needs `--yes` |
 | 130 | Interrupted |
+
+## AI agents
+
+`gowec skill` prints a skill for AI agents: a `SKILL.md` that says what gowec does, how to read and price things,
+when to ask before spending or deleting, and what the exit codes mean. Any agent harness can load it.
+
+```bash
+gowec skill                              # print it
+gowec skill > SKILL.md                   # save it wherever your harness reads instructions
+gowec skill install                      # ~/.claude/skills/gowec/SKILL.md, where Claude Code finds it
+gowec skill install --dir ~/.codex/skills
+```
+
+- **Updating:** run `gowec skill install` again after updating gowec. It replaces a skill it wrote before.
+- **Your own copy:** a `SKILL.md` gowec didn't write is left alone, unless you pass `--force`.
+- **The key:** the skill tells the agent never to ask for the API key, print it or put it on a command line.
+  Log in yourself with `gowec auth login`, or give the agent a key that can only read.
 
 ## Scripts and CI
 

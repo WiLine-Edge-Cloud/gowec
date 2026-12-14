@@ -37,6 +37,7 @@ There is no Viper and no code generation.
 | `internal/cli/` | The cobra tree. `Execute` runs one command line; `NewRoot` builds a fresh tree every time. |
 | `internal/shell/` | The interactive console you get when `gowec` runs with no arguments on a TTY. |
 | `internal/ui/` | Theme, banner, tables, spinner and prompts. |
+| `internal/cli/skill.md` | The agent skill `gowec skill` prints and installs, embedded in the binary. Keep it in step with the commands it names. |
 
 ### `pkg/wec/` (the SDK)
 
