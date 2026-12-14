@@ -63,10 +63,12 @@ These commands charge the wallet or destroy something:
 - every `delete`, `release`, `restore` and `revert`
 - `vm resize`
 
-Run one only after the person has agreed to that exact action and, for a paid one, to its quoted price. Show them
-the quote first, then pass `--max-price <the quoted total>`, so a changed price is refused instead of charged.
-Without a terminal gowec refuses these unless `--yes` is passed: pass `--yes` only with the person's agreement.
-If the price changes, gowec stops and shows the new one. Never retry at the new price on your own.
+Run one only after the person has agreed to that exact action and, for a paid one, to its quoted price.
+`vm create`, `volume create`, `plan upgrade` and `plan addon add` take `--max-price <the quoted total>`, so a
+changed price is refused instead of charged. `address allocate`, `backup enable` and `vm resize` don't take it:
+show the person the price gowec prints, and pass `--yes` only after they agree to it. Without a terminal gowec
+refuses all of these unless `--yes` is passed, so pass `--yes` only with the person's agreement. If the price
+changes, gowec stops and shows the new one. Never retry at the new price on your own.
 
 A VM on a prepaid plan is deleted only together with its plan, with `gowec plan delete-now <plan>`. `vm delete`
 refuses and prints that command. Do not turn one into the other without asking, because a plan delete moves

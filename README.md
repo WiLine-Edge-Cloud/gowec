@@ -435,8 +435,10 @@ gowec skill install --dir ~/.codex/skills  # only <dir>/gowec/SKILL.md
   Claude Code reads only `~/.claude/skills`, so the install links `~/.claude/skills/gowec` to the same copy.
 
 - **Updating:** run `gowec skill install` again after updating gowec. It replaces a skill it wrote before.
-- **Your own copy:** a skill named gowec that gowec didn't write is left alone, unless you pass `--force`. In
-  `~/.claude/skills`, `--force` replaces only the link or folder there with the link to gowec's copy.
+- **Your own copy:** a skill named gowec that gowec didn't write is left alone, unless you pass `--force`.
+  `--force` replaces another skill named gowec; it never deletes a folder holding other files.
+- **Windows:** where links need admin rights or Developer Mode, `~/.claude/skills/gowec` gets a copy of the skill
+  instead of a link.
 - **The key:** the skill tells the agent never to ask for the API key, print it or put it on a command line.
   Log in yourself with `gowec auth login`, or give the agent a key that can only read.
 

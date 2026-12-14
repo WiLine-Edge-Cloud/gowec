@@ -106,33 +106,55 @@ func (r *run) writeSkill(dir string, force bool) error {
 	return nil
 }
 
-// linkSkill points link at target. Something else already at link is replaced only when it holds a skill gowec
-// wrote, or with force; otherwise it is left as it is and the install still succeeds.
+// linkSkill points link at target. It never deletes a folder holding anything but a SKILL.md: something else
+// already at link is replaced only when it is a link, or a folder holding nothing but SKILL.md, and that skill is
+// gowec's or force is given. Where links can't be made (Windows without Developer Mode) it copies the skill instead.
 func (r *run) linkSkill(link, target string, force bool) error {
 	if dest, err := os.Readlink(link); err == nil && dest == target {
 		r.println("Linked " + link)
 		return nil
 	}
-	if _, err := os.Lstat(link); err == nil {
+	fi, err := os.Lstat(link)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return err
+	case fi.Mode()&os.ModeSymlink != 0 || fi.IsDir():
+		if fi.IsDir() {
+			entries, err := os.ReadDir(link)
+			if err != nil {
+				return err
+			}
+			if len(entries) != 1 || entries[0].Name() != "SKILL.md" {
+				r.println("Left " + link + " alone: it holds other files; move it away and run gowec skill install again")
+				return nil
+			}
+		}
 		_, ours, err := ownSkill(link)
 		if err != nil {
 			return err
 		}
 		if !ours && !force {
-			r.println("Left " + link + " alone: gowec didn't write it (pass --force to link it instead)")
+			r.println("Left " + link + " alone: gowec didn't write it (pass --force to replace it)")
 			return nil
 		}
-		if err := os.RemoveAll(link); err != nil {
+		if fi.IsDir() {
+			if err := os.Remove(filepath.Join(link, "SKILL.md")); err != nil {
+				return err
+			}
+		}
+		if err := os.Remove(link); err != nil {
 			return err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
+	default:
+		r.println("Left " + link + " alone: it isn't a folder or a link")
+		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
 		return err
 	}
 	if err := os.Symlink(target, link); err != nil {
-		return err
+		return r.writeSkill(link, false)
 	}
 	r.println("Linked " + link)
 	return nil
