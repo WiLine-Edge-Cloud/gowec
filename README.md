@@ -427,12 +427,16 @@ when to ask before spending or deleting, and what the exit codes mean. Any agent
 ```bash
 gowec skill                              # print it
 gowec skill > SKILL.md                   # save it wherever your harness reads instructions
-gowec skill install                      # ~/.claude/skills/gowec/SKILL.md, where Claude Code finds it
-gowec skill install --dir ~/.codex/skills
+gowec skill install                      # ~/.agents/skills/gowec/SKILL.md, linked from ~/.claude/skills/gowec
+gowec skill install --dir ~/.codex/skills  # only <dir>/gowec/SKILL.md
 ```
 
+- **Where it goes:** `~/.agents/skills` is the folder Codex, Gemini CLI, GitHub Copilot, Cursor and OpenCode read.
+  Claude Code reads only `~/.claude/skills`, so the install links `~/.claude/skills/gowec` to the same copy.
+
 - **Updating:** run `gowec skill install` again after updating gowec. It replaces a skill it wrote before.
-- **Your own copy:** a `SKILL.md` gowec didn't write is left alone, unless you pass `--force`.
+- **Your own copy:** a skill named gowec that gowec didn't write is left alone, unless you pass `--force`. In
+  `~/.claude/skills`, `--force` replaces only the link or folder there with the link to gowec's copy.
 - **The key:** the skill tells the agent never to ask for the API key, print it or put it on a command line.
   Log in yourself with `gowec auth login`, or give the agent a key that can only read.
 

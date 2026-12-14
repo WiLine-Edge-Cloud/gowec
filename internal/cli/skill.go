@@ -14,11 +14,12 @@ import (
 //go:embed skill.md
 var skillText string
 
-const skillMarker = "gowec skill install"
+// skillMarker ends every skill gowec writes. Only a file holding the whole line counts as gowec's, so a person's
+// own skill that merely mentions the install command is never replaced.
+const skillMarker = "<!-- Written by gowec skill install; it is replaced on the next install. -->"
 
 func (r *run) skillDoc() string {
-	return strings.Replace(skillText, "{{VERSION}}", r.app.Version, 1) +
-		"\n<!-- Written by " + skillMarker + "; it is replaced on the next install. -->\n"
+	return strings.Replace(skillText, "{{VERSION}}", r.app.Version, 1) + "\n" + skillMarker + "\n"
 }
 
 func skillCmd(r *run) *cobra.Command {
@@ -27,7 +28,7 @@ func skillCmd(r *run) *cobra.Command {
 		Short: "Print the instructions an AI agent needs to use gowec",
 		Long: "Prints gowec's agent skill: a SKILL.md with what gowec does, how to read,\n" +
 			"price, spend and delete safely, and its exit codes. Load it into any agent\n" +
-			"harness, or install it where Claude Code finds skills.",
+			"harness, or install it in the skills folders harnesses read.",
 		Example: "  gowec skill > SKILL.md\n" +
 			"  gowec skill install\n" +
 			"  gowec skill install --dir ~/.codex/skills",
@@ -46,38 +47,93 @@ func skillInstallCmd(r *run) *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "install",
-		Short: "Write the skill to <dir>/gowec/SKILL.md",
-		Long: "Writes the skill to <dir>/gowec/SKILL.md, by default ~/.claude/skills,\n" +
-			"where Claude Code finds it. Run it again after updating gowec. It replaces a\n" +
-			"skill it wrote before, and leaves any other file alone unless --force is given.",
+		Short: "Install the skill where agent harnesses find it",
+		Long: "Writes the skill to ~/.agents/skills/gowec/SKILL.md, the folder Codex, Gemini\n" +
+			"CLI, GitHub Copilot, Cursor and OpenCode read, and links ~/.claude/skills/gowec\n" +
+			"to it for Claude Code. --dir writes <dir>/gowec/SKILL.md instead, and links\n" +
+			"nothing. Run it again after updating gowec. It replaces a skill it wrote\n" +
+			"before, and leaves any other skill named gowec alone unless --force is given.",
+		Example: "  gowec skill install\n" +
+			"  gowec skill install --dir ~/.codex/skills",
 		Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if dir == "" {
-				home, err := os.UserHomeDir()
-				if err != nil {
-					return err
-				}
-				dir = filepath.Join(home, ".claude", "skills")
+			if dir != "" {
+				return r.writeSkill(filepath.Join(dir, "gowec"), force)
 			}
-			path := filepath.Join(dir, "gowec", "SKILL.md")
-			old, err := os.ReadFile(path)
-			switch {
-			case err == nil && !force && !strings.Contains(string(old), skillMarker):
-				return fmt.Errorf("%s exists and gowec didn't write it; pass --force to replace it", path)
-			case err != nil && !errors.Is(err, os.ErrNotExist):
+			home, err := os.UserHomeDir()
+			if err != nil {
 				return err
 			}
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			shared := filepath.Join(home, ".agents", "skills", "gowec")
+			if err := r.writeSkill(shared, force); err != nil {
 				return err
 			}
-			if err := os.WriteFile(path, []byte(r.skillDoc()), 0o644); err != nil {
-				return err
-			}
-			r.println("Wrote " + path)
-			return nil
+			return r.linkSkill(filepath.Join(home, ".claude", "skills", "gowec"), shared, force)
 		},
 	}
-	cmd.Flags().StringVar(&dir, "dir", "", "the skills folder (default ~/.claude/skills)")
-	cmd.Flags().BoolVar(&force, "force", false, "replace a SKILL.md that gowec didn't write")
+	cmd.Flags().StringVar(&dir, "dir", "", "write <dir>/gowec/SKILL.md only (default ~/.agents/skills, linked from ~/.claude/skills)")
+	cmd.Flags().BoolVar(&force, "force", false, "replace a skill named gowec that gowec didn't write")
 	return cmd
+}
+
+func ownSkill(dir string) (exists, ours bool, err error) {
+	b, err := os.ReadFile(filepath.Join(dir, "SKILL.md"))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	return true, strings.Contains(string(b), skillMarker), nil
+}
+
+func (r *run) writeSkill(dir string, force bool) error {
+	path := filepath.Join(dir, "SKILL.md")
+	exists, ours, err := ownSkill(dir)
+	if err != nil {
+		return err
+	}
+	if exists && !ours && !force {
+		return fmt.Errorf("%s exists and gowec didn't write it; pass --force to replace it", path)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, []byte(r.skillDoc()), 0o644); err != nil {
+		return err
+	}
+	r.println("Wrote " + path)
+	return nil
+}
+
+// linkSkill points link at target. Something else already at link is replaced only when it holds a skill gowec
+// wrote, or with force; otherwise it is left as it is and the install still succeeds.
+func (r *run) linkSkill(link, target string, force bool) error {
+	if dest, err := os.Readlink(link); err == nil && dest == target {
+		r.println("Linked " + link)
+		return nil
+	}
+	if _, err := os.Lstat(link); err == nil {
+		_, ours, err := ownSkill(link)
+		if err != nil {
+			return err
+		}
+		if !ours && !force {
+			r.println("Left " + link + " alone: gowec didn't write it (pass --force to link it instead)")
+			return nil
+		}
+		if err := os.RemoveAll(link); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		return err
+	}
+	if err := os.Symlink(target, link); err != nil {
+		return err
+	}
+	r.println("Linked " + link)
+	return nil
 }
