@@ -31,10 +31,7 @@ cert:      a certificate's name or id (see gowec lb certs)
 allow:     who can connect: IPv4 addresses or ranges joined by |, up to 20
            (default: anyone)
 vm:        the machines this port uses, joined by |, or none
-           (default: every machine of the balancer)
-health:    a health check: an HTTP path such as /health, or tcp; with
-           health-interval=SECONDS. Where the region's balancer doesn't apply
-           health checks, the listener is still made and gowec warns`
+           (default: every machine of the balancer)`
 
 func lbCmd(r *run) *cobra.Command {
 	return group("lb", "Load balancers: one public address spread over a subnet's machines",
@@ -107,22 +104,8 @@ func parseListener(s string) (wec.ListenerSpec, error) {
 		case key == "vm":
 			refs := vmRefs(strings.Split(value, "|")) // names until resolveListenerVMs
 			spec.MachineIDs = &refs
-		case key == "health":
-			if spec.HealthCheck == nil {
-				spec.HealthCheck = &wec.HealthCheck{}
-			}
-			if value != "tcp" {
-				spec.HealthCheck.Path = value
-			}
-		case key == "health-interval":
-			if spec.HealthCheck == nil {
-				spec.HealthCheck = &wec.HealthCheck{}
-			}
-			if spec.HealthCheck.Interval, err = strconv.Atoi(value); err != nil {
-				return spec, usagef("listener %q: health-interval must be a number of seconds", s)
-			}
 		default:
-			return spec, usagef("listener %q: unknown setting %q (algorithm, sticky, protocol, cert, allow, vm, health or health-interval)", s, key)
+			return spec, usagef("listener %q: unknown setting %q (algorithm, sticky, protocol, cert, allow or vm)", s, key)
 		}
 	}
 	return spec, nil
@@ -161,19 +144,6 @@ func resolveListenerVMs(ctx context.Context, c *wec.Client, spec *wec.ListenerSp
 	return nil
 }
 
-// warnings lists the steps an operation couldn't apply, one per line.
-func warnings(op *wec.Operation) string {
-	out := ""
-	for _, w := range op.Warnings {
-		where := ""
-		if w.PublicPort != 0 {
-			where = "port " + strconv.Itoa(w.PublicPort) + ": "
-		}
-		out += ui.Yellow.Render("! "+where+w.Message) + "\n"
-	}
-	return out
-}
-
 // machineIDs turns VM names or ids into ids.
 func machineIDs(ctx context.Context, c *wec.Client, refs []string) ([]string, []string, error) {
 	ids, names := make([]string, len(refs)), make([]string, len(refs))
@@ -207,17 +177,6 @@ func sourcesText(l wec.LoadBalancerListener) string {
 		return "anyone"
 	}
 	return strings.Join(l.AllowedSources, "\n")
-}
-
-func healthText(l wec.LoadBalancerListener) string {
-	switch {
-	case l.HealthCheck == nil:
-		return ui.Dim.Render("tcp check")
-	case l.HealthCheck.Path == "":
-		return fmt.Sprintf("tcp every %ds", l.HealthCheck.Interval)
-	default:
-		return fmt.Sprintf("%s every %ds", l.HealthCheck.Path, l.HealthCheck.Interval)
-	}
 }
 
 func protocolText(l wec.LoadBalancerListener) string {
@@ -325,9 +284,9 @@ func lbTable(lb *wec.LoadBalancer) string {
 	listeners := make([][]string, len(lb.Listeners))
 	for i, l := range lb.Listeners {
 		listeners[i] = []string{listenerText(l), protocolText(l), dash(l.Algorithm), dash(l.Sticky),
-			sourcesText(l), healthText(l), ui.Dim.Render(l.ID)}
+			sourcesText(l), ui.Dim.Render(l.ID)}
 	}
-	out += "\n" + ui.RowTable([]string{"LISTENER", "PROTOCOL", "ALGORITHM", "STICKY", "SOURCES", "HEALTH", "ID"}, listeners)
+	out += "\n" + ui.RowTable([]string{"LISTENER", "PROTOCOL", "ALGORITHM", "STICKY", "SOURCES", "ID"}, listeners)
 	if len(lb.Machines) == 0 {
 		return out + "\n" + ui.Dim.Render("No machines behind it yet: gowec lb machines add "+lb.Name+" --vpc <vpc> --vm <vm>") + "\n"
 	}
@@ -462,7 +421,7 @@ func lbCreateCmd(r *run) *cobra.Command {
 				return r.show(op, []string{accepted.LoadBalancerID}, func() string { return ui.Success("Created "+body.Name) + "\n" })
 			}
 			return r.show(lb, []string{lb.ID}, func() string {
-				return ui.Success("Created "+lb.Name+" on "+lb.Address) + "\n" + warnings(op) + "\n" + lbTable(lb)
+				return ui.Success("Created "+lb.Name+" on "+lb.Address) + "\n\n" + lbTable(lb)
 			})
 		},
 	}
@@ -647,14 +606,12 @@ func lbListenerAddCmd(r *run) *cobra.Command {
 }
 
 func lbListenerUpdateCmd(r *run) *cobra.Command {
-	var vpc, cert, healthPath string
+	var vpc, cert string
 	var allow, vms []string
-	var healthInterval int
-	var noHealth bool
 	var changes wec.ListenerChanges
 	cmd := &cobra.Command{
-		Use:   "update <lb> <port|id> --vpc <vpc> [--algorithm <a>] [--sticky <s>] [--allow <cidr>…] [--cert <cert>] [--vm <vm>…] [--health-path <path>]",
-		Short: "Change a listener's algorithm, stickiness, sources, certificate, machines or health check (ports can't change)",
+		Use:   "update <lb> <port|id> --vpc <vpc> [--algorithm <a>] [--sticky <s>] [--allow <cidr>…] [--cert <cert>] [--vm <vm>…]",
+		Short: "Change a listener's algorithm, stickiness, sources, certificate or machines (ports can't change)",
 		Long: "Change how a listener spreads connections. Its ports can't change: remove it and\n" +
 			"add another.\n\nalgorithm: roundrobin, leastconn or source\n" +
 			"sticky:    none, source, or cookie (only on public port 80)\n" +
@@ -662,8 +619,7 @@ func lbListenerUpdateCmd(r *run) *cobra.Command {
 			"           region can't change it in place, remove the listener and add it again\n" +
 			"cert:      swap an https listener's certificate (name or id)\n" +
 			"vm:        replaces this port's machines (--vm none: no machines); other ports\n" +
-			"           keep theirs\n" +
-			"health:    --health-path /health (or tcp) and --health-interval; --no-health removes it",
+			"           keep theirs",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("allow") {
@@ -673,15 +629,8 @@ func lbListenerUpdateCmd(r *run) *cobra.Command {
 				}
 				changes.AllowedSources = &sources
 			}
-			if healthPath != "" || healthInterval != 0 {
-				changes.HealthCheck = &wec.HealthCheck{Interval: healthInterval}
-				if healthPath != "tcp" {
-					changes.HealthCheck.Path = healthPath
-				}
-			}
-			changes.RemoveHealthCheck = noHealth
 			if changes.Empty() && cert == "" && !cmd.Flags().Changed("vm") {
-				return usagef("pass at least one of --algorithm, --sticky, --allow, --cert, --vm, --health-path or --no-health")
+				return usagef("pass at least one of --algorithm, --sticky, --allow, --cert or --vm")
 			}
 			c, err := r.client()
 			if err != nil {
@@ -720,10 +669,6 @@ func lbListenerUpdateCmd(r *run) *cobra.Command {
 	cmd.Flags().StringArrayVar(&allow, "allow", nil, "an IPv4 address or range that may connect; repeat; anyone to open it")
 	cmd.Flags().StringVar(&cert, "cert", "", "the certificate for an https listener (name or id)")
 	cmd.Flags().StringSliceVar(&vms, "vm", nil, "this port's machines, comma-separated (name or id), or none")
-	cmd.Flags().StringVar(&healthPath, "health-path", "", "health check path, e.g. /health, or tcp")
-	cmd.Flags().IntVar(&healthInterval, "health-interval", 0, "seconds between health checks")
-	cmd.Flags().BoolVar(&noHealth, "no-health", false, "remove the health check")
-	cmd.MarkFlagsMutuallyExclusive("health-path", "no-health")
 	_ = cmd.RegisterFlagCompletionFunc("algorithm", fixed("roundrobin", "leastconn", "source"))
 	_ = cmd.RegisterFlagCompletionFunc("sticky", fixed("none", "source", "cookie"))
 	netCompleteFlag(r, cmd, "vm", "vm", listMachineNames)

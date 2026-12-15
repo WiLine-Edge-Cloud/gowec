@@ -92,17 +92,6 @@ type Operation struct {
 	ErrorDetail  string `json:"error_detail,omitempty"`
 	CreatedAt    string `json:"created_at,omitempty"`
 	FinishedAt   string `json:"finished_at,omitempty"`
-	// Warnings are steps that didn't apply although the operation
-	// succeeded, e.g. LB_HEALTH_CHECK_UNSUPPORTED.
-	Warnings []OperationWarning `json:"warnings,omitempty"`
-}
-
-// OperationWarning is one step that didn't apply. PublicPort names the load
-// balancer listener it concerns, when it concerns one.
-type OperationWarning struct {
-	Code       string `json:"code"`
-	Message    string `json:"message"`
-	PublicPort int    `json:"public_port,omitempty"`
 }
 
 // Done reports whether the operation has ended.
