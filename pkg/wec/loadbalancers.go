@@ -2,7 +2,6 @@ package wec
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 )
@@ -23,21 +22,10 @@ type LoadBalancer struct {
 }
 
 // LoadBalancerSupports says what the balancer's region can do: https
-// listeners, changing allowed sources in place, and applying health checks.
+// listeners, and changing allowed sources in place.
 type LoadBalancerSupports struct {
 	HTTPS       bool `json:"https"`
 	EditSources bool `json:"edit_sources"`
-	HealthCheck bool `json:"health_check"`
-}
-
-// HealthCheck is a listener's health check. No Path = a TCP connect.
-// Interval and Timeout are seconds; Healthy and Unhealthy count checks.
-type HealthCheck struct {
-	Path      string `json:"path,omitempty"`
-	Interval  int    `json:"interval,omitempty"`
-	Timeout   int    `json:"timeout,omitempty"`
-	Healthy   int    `json:"healthy,omitempty"`
-	Unhealthy int    `json:"unhealthy,omitempty"`
 }
 
 // CertificateRef is the certificate an https listener holds.
@@ -57,7 +45,7 @@ type LoadBalancerSubnet struct {
 // LoadBalancerListener passes one public port to one port on every machine.
 // Protocol is tcp, tcp-proxy or https; Algorithm roundrobin, leastconn or
 // source; Sticky none, source or cookie. AllowedSources empty = anyone.
-// Sticky, Certificate and HealthCheck are set only when one balancer is read.
+// Sticky and Certificate are set only when one balancer is read.
 type LoadBalancerListener struct {
 	ID             string          `json:"id"`
 	PublicPort     int             `json:"public_port"`
@@ -67,7 +55,6 @@ type LoadBalancerListener struct {
 	Sticky         string          `json:"sticky,omitempty"`
 	AllowedSources []string        `json:"allowed_sources,omitempty"`
 	Certificate    *CertificateRef `json:"certificate,omitempty"`
-	HealthCheck    *HealthCheck    `json:"health_check,omitempty"`
 	State          string          `json:"state,omitempty"`
 }
 
@@ -84,14 +71,13 @@ type LoadBalancerMachine struct {
 // which the VPC router always serves as HTTP. Protocol "https" needs
 // CertificateID. AllowedSources are IPv4 addresses or ranges (up to 20).
 type ListenerSpec struct {
-	PublicPort     int          `json:"public_port"`
-	PrivatePort    int          `json:"private_port"`
-	Protocol       string       `json:"protocol,omitempty"`
-	Algorithm      string       `json:"algorithm,omitempty"`
-	Sticky         string       `json:"sticky,omitempty"`
-	AllowedSources []string     `json:"allowed_sources,omitempty"`
-	CertificateID  string       `json:"certificate_id,omitempty"`
-	HealthCheck    *HealthCheck `json:"health_check,omitempty"`
+	PublicPort     int      `json:"public_port"`
+	PrivatePort    int      `json:"private_port"`
+	Protocol       string   `json:"protocol,omitempty"`
+	Algorithm      string   `json:"algorithm,omitempty"`
+	Sticky         string   `json:"sticky,omitempty"`
+	AllowedSources []string `json:"allowed_sources,omitempty"`
+	CertificateID  string   `json:"certificate_id,omitempty"`
 }
 
 // CreateLoadBalancer is the body of POST /vpcs/{id}/load-balancers.
@@ -105,43 +91,16 @@ type CreateLoadBalancer struct {
 // ListenerChanges is the body of PATCH …/listeners/{id}: empty fields are
 // kept. Ports can't change; delete the listener and add another.
 // AllowedSources replaces the list when not nil (empty = anyone).
-// HealthCheck sets the check; RemoveHealthCheck drops it.
 type ListenerChanges struct {
-	Algorithm         string
-	Sticky            string
-	AllowedSources    *[]string
-	CertificateID     string
-	HealthCheck       *HealthCheck
-	RemoveHealthCheck bool
-}
-
-// MarshalJSON sends only what changes, and health_check null to remove it.
-func (c ListenerChanges) MarshalJSON() ([]byte, error) {
-	body := map[string]any{}
-	if c.Algorithm != "" {
-		body["algorithm"] = c.Algorithm
-	}
-	if c.Sticky != "" {
-		body["sticky"] = c.Sticky
-	}
-	if c.AllowedSources != nil {
-		body["allowed_sources"] = append([]string{}, *c.AllowedSources...)
-	}
-	if c.CertificateID != "" {
-		body["certificate_id"] = c.CertificateID
-	}
-	if c.HealthCheck != nil {
-		body["health_check"] = c.HealthCheck
-	} else if c.RemoveHealthCheck {
-		body["health_check"] = nil
-	}
-	return json.Marshal(body)
+	Algorithm      string    `json:"algorithm,omitempty"`
+	Sticky         string    `json:"sticky,omitempty"`
+	AllowedSources *[]string `json:"allowed_sources,omitempty"`
+	CertificateID  string    `json:"certificate_id,omitempty"`
 }
 
 // Empty reports whether nothing would change.
 func (c ListenerChanges) Empty() bool {
-	return c.Algorithm == "" && c.Sticky == "" && c.AllowedSources == nil &&
-		c.CertificateID == "" && c.HealthCheck == nil && !c.RemoveHealthCheck
+	return c.Algorithm == "" && c.Sticky == "" && c.AllowedSources == nil && c.CertificateID == ""
 }
 
 // LoadBalancerAccepted answers a create: the new balancer's ID and the
@@ -226,7 +185,7 @@ func (c *Client) AddListener(ctx context.Context, vpcID, lbID string, spec Liste
 }
 
 // UpdateListener changes a listener's (id) algorithm, stickiness, allowed
-// sources, certificate or health check.
+// sources or certificate.
 func (c *Client) UpdateListener(ctx context.Context, vpcID, lbID, listenerID string, changes ListenerChanges) (*Operation, error) {
 	return c.lbChange(ctx, http.MethodPatch, lbPath(vpcID, lbID)+"/listeners/"+PathEscape(listenerID), changes, "")
 }
