@@ -54,10 +54,11 @@ type LoadBalancerSubnet struct {
 	CIDR string `json:"cidr,omitempty"`
 }
 
-// LoadBalancerListener passes one public port to one port on every machine.
+// LoadBalancerListener passes one public port to one port on its machines.
 // Protocol is tcp, tcp-proxy or https; Algorithm roundrobin, leastconn or
 // source; Sticky none, source or cookie. AllowedSources empty = anyone.
 // Sticky, Certificate and HealthCheck are set only when one balancer is read.
+// MachineIDs is nil from an API that puts every machine on every listener.
 type LoadBalancerListener struct {
 	ID             string          `json:"id"`
 	PublicPort     int             `json:"public_port"`
@@ -68,6 +69,7 @@ type LoadBalancerListener struct {
 	AllowedSources []string        `json:"allowed_sources,omitempty"`
 	Certificate    *CertificateRef `json:"certificate,omitempty"`
 	HealthCheck    *HealthCheck    `json:"health_check,omitempty"`
+	MachineIDs     []string        `json:"machine_ids"`
 	State          string          `json:"state,omitempty"`
 }
 
@@ -83,6 +85,7 @@ type LoadBalancerMachine struct {
 // ListenerSpec is a listener to create. Sticky "cookie" needs public port 80,
 // which the VPC router always serves as HTTP. Protocol "https" needs
 // CertificateID. AllowedSources are IPv4 addresses or ranges (up to 20).
+// MachineIDs nil = every machine of the balancer; empty = none.
 type ListenerSpec struct {
 	PublicPort     int          `json:"public_port"`
 	PrivatePort    int          `json:"private_port"`
@@ -92,9 +95,11 @@ type ListenerSpec struct {
 	AllowedSources []string     `json:"allowed_sources,omitempty"`
 	CertificateID  string       `json:"certificate_id,omitempty"`
 	HealthCheck    *HealthCheck `json:"health_check,omitempty"`
+	MachineIDs     *[]string    `json:"machine_ids,omitempty"`
 }
 
 // CreateLoadBalancer is the body of POST /vpcs/{id}/load-balancers.
+// A listener's own machines must be among MachineIDs.
 type CreateLoadBalancer struct {
 	Name       string         `json:"name"`
 	SubnetID   string         `json:"subnet_id"`
@@ -105,7 +110,8 @@ type CreateLoadBalancer struct {
 // ListenerChanges is the body of PATCH …/listeners/{id}: empty fields are
 // kept. Ports can't change; delete the listener and add another.
 // AllowedSources replaces the list when not nil (empty = anyone).
-// HealthCheck sets the check; RemoveHealthCheck drops it.
+// HealthCheck sets the check; RemoveHealthCheck drops it. MachineIDs replaces
+// the listener's machines when not nil (empty = none).
 type ListenerChanges struct {
 	Algorithm         string
 	Sticky            string
@@ -113,6 +119,7 @@ type ListenerChanges struct {
 	CertificateID     string
 	HealthCheck       *HealthCheck
 	RemoveHealthCheck bool
+	MachineIDs        *[]string
 }
 
 // MarshalJSON sends only what changes, and health_check null to remove it.
@@ -135,13 +142,17 @@ func (c ListenerChanges) MarshalJSON() ([]byte, error) {
 	} else if c.RemoveHealthCheck {
 		body["health_check"] = nil
 	}
+	if c.MachineIDs != nil {
+		body["machine_ids"] = append([]string{}, *c.MachineIDs...)
+	}
 	return json.Marshal(body)
 }
 
 // Empty reports whether nothing would change.
 func (c ListenerChanges) Empty() bool {
 	return c.Algorithm == "" && c.Sticky == "" && c.AllowedSources == nil &&
-		c.CertificateID == "" && c.HealthCheck == nil && !c.RemoveHealthCheck
+		c.CertificateID == "" && c.HealthCheck == nil && !c.RemoveHealthCheck &&
+		c.MachineIDs == nil
 }
 
 // LoadBalancerAccepted answers a create: the new balancer's ID and the
@@ -207,20 +218,24 @@ func (c *Client) DeleteLoadBalancer(ctx context.Context, vpcID, lbID string, rel
 }
 
 // AddLoadBalancerMachines puts machines (ids, on the balancer's subnet)
-// behind every listener. It needs an idempotency key.
-func (c *Client) AddLoadBalancerMachines(ctx context.Context, vpcID, lbID string, machineIDs []string, idemKey string) (*Operation, error) {
+// behind the listeners named (ids), or behind every one when none is. It
+// needs an idempotency key.
+func (c *Client) AddLoadBalancerMachines(ctx context.Context, vpcID, lbID string, machineIDs, listenerIDs []string, idemKey string) (*Operation, error) {
 	body := map[string]any{"machine_ids": machineIDs}
+	if len(listenerIDs) > 0 {
+		body["listener_ids"] = listenerIDs
+	}
 	return c.lbChange(ctx, http.MethodPost, lbPath(vpcID, lbID)+"/machines", body, idemKey)
 }
 
-// RemoveLoadBalancerMachine takes a machine (id) out of the balancer; the
+// RemoveLoadBalancerMachine takes a machine (id) off every listener; the
 // machine itself is not changed.
 func (c *Client) RemoveLoadBalancerMachine(ctx context.Context, vpcID, lbID, machineID string) (*Operation, error) {
 	return c.lbChange(ctx, http.MethodDelete, lbPath(vpcID, lbID)+"/machines/"+PathEscape(machineID), nil, "")
 }
 
-// AddListener adds a listener; the balancer's machines join it. It needs an
-// idempotency key.
+// AddListener adds a listener; all the balancer's machines join it unless the
+// spec names some. It needs an idempotency key.
 func (c *Client) AddListener(ctx context.Context, vpcID, lbID string, spec ListenerSpec, idemKey string) (*Operation, error) {
 	return c.lbChange(ctx, http.MethodPost, lbPath(vpcID, lbID)+"/listeners", spec, idemKey)
 }
