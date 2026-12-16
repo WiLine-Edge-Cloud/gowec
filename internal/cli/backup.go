@@ -219,13 +219,13 @@ func backupEnableCmd(r *run) *cobra.Command {
 				return err
 			}
 			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
-			quote, err := c.QuoteBackups(cmd.Context(), m.ID)
+			charge, err := chargeOf(c.QuoteBackups(cmd.Context(), m.ID))
 			spin.Stop()
 			if err != nil {
 				r.planAddonHint(err, m.Name, "backups", "backups are")
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Turn backups on for %s (%s)?%s", m.Name, o.Name, chargeNote(quote)),
+			if err := r.confirm(fmt.Sprintf("Turn backups on for %s (%s)?%s", m.Name, o.Name, charge),
 				"turning backups on can charge the wallet"); err != nil {
 				return err
 			}
@@ -278,18 +278,22 @@ func backupDisableCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			question := "Turn backups off for " + args[0] + "? Its backups are kept."
+			m, err := c.GetMachine(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			question := "Turn backups off for " + machineLabel(m) + "? Its backups are kept."
 			if deleteBackups {
-				question = "Turn backups off for " + args[0] + " and delete its backups?"
+				question = "Turn backups off for " + machineLabel(m) + " and delete its backups?"
 			}
 			if err := r.confirm(question, "turning backups off"); err != nil {
 				return err
 			}
-			accepted, err := c.DisableBackups(cmd.Context(), args[0], deleteBackups)
+			accepted, err := c.DisableBackups(cmd.Context(), m.ID, deleteBackups)
 			if err != nil {
 				return err
 			}
-			return r.waitJob(cmd.Context(), c, accepted, "Turning backups off for "+args[0], args[0]+" is no longer backed up")
+			return r.waitJob(cmd.Context(), c, accepted, "Turning backups off for "+m.Name, m.Name+" is no longer backed up")
 		},
 	}
 	cmd.Flags().BoolVar(&deleteBackups, "delete-backups", false, "also delete the VM's backups")

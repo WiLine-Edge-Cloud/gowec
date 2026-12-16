@@ -152,6 +152,15 @@ func (c *Client) ListSnapshotPolicies(ctx context.Context, volumeID string) ([]S
 	return listAll[SnapshotPolicy](ctx, c, "/snapshot-policies", ListOptions{Extra: storageFilter("volume_id", volumeID)})
 }
 
+// FindSnapshotPolicy reads one snapshot schedule by its id.
+func (c *Client) FindSnapshotPolicy(ctx context.Context, policyID string) (*SnapshotPolicy, error) {
+	all, err := c.ListSnapshotPolicies(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	return findRef(all, policyID, "snapshot_policy", func(p SnapshotPolicy) (string, string) { return p.ID, p.ID })
+}
+
 // CreateSnapshotPolicy is the body of POST /snapshot-policies.
 type CreateSnapshotPolicy struct {
 	VolumeID     string `json:"volume_id"`

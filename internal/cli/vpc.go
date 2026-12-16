@@ -263,6 +263,10 @@ func vpcRestartCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := r.confirm(fmt.Sprintf("Restart %s (%s)? Traffic on all its networks stops while the router restarts.",
+				v.Name, dash(v.CIDR)), "a restart cuts traffic"); err != nil {
+				return err
+			}
 			accepted, err := c.RestartVPC(cmd.Context(), v.ID)
 			if err != nil {
 				return err

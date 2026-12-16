@@ -288,6 +288,19 @@ func chargeNote(q *wec.MonthQuote) string {
 	return ""
 }
 
+// chargeOf is chargeNote for a quote call's answer. Where the API has no
+// price routes (no prepaid plans), the action goes on and says so; any other
+// failed quote stops it.
+func chargeOf(q *wec.MonthQuote, err error) (string, error) {
+	if wec.IsNoRoute(err) {
+		return " No price is available for it here.", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return chargeNote(q), nil
+}
+
 // planAddonHint points at the plan add-on when the API answers that a plan
 // VM buys this as part of its plan.
 func (r *run) planAddonHint(err error, machine, kind, what string) {

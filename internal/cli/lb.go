@@ -2,9 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -382,17 +380,13 @@ func lbCreateCmd(r *run) *cobra.Command {
 				}
 			}
 			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
-			quote, err := c.QuoteLoadBalancer(ctx, v.ID)
+			charge, err := chargeOf(c.QuoteLoadBalancer(ctx, v.ID))
 			spin.Stop()
-			var apiErr *wec.APIError
-			if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
-				quote, err = &wec.MonthQuote{}, nil // an API from before the quote: nothing to show
-			}
 			if err != nil {
 				return err
 			}
 			question := fmt.Sprintf("Create load balancer %s on %s? It reserves a new public address.%s",
-				body.Name, n.Name, chargeNote(quote))
+				body.Name, n.Name, charge)
 			if err := r.confirm(question, "creating a load balancer reserves an address and can charge the wallet"); err != nil {
 				return err
 			}

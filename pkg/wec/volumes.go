@@ -171,5 +171,5 @@ func (c *Client) QuoteVolumePlan(ctx context.Context, offeringID string, sizeGB 
 		q.Set("size_gb", strconv.Itoa(sizeGB))
 	}
 	var out VolumeQuote
-	return &out, c.get(ctx, "/volumes/quote", q, &out)
+	return &out, c.getQuote(ctx, "/volumes/quote", q, &out)
 }

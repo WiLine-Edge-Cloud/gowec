@@ -1,9 +1,11 @@
 package wec
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -25,6 +27,9 @@ type APIError struct {
 	// for an unknown_zone, "quoted_total" for launch_price_changed. It is nil
 	// when the answer wasn't in the API's error shape (a proxy's page).
 	Extra map[string]any
+	// NoRoute says the API has no such call, rather than no such resource: an
+	// environment without prepaid plans has none of the plan and price routes.
+	NoRoute bool
 }
 
 func (e *APIError) Error() string {
@@ -39,6 +44,28 @@ func (e *APIError) Error() string {
 func IsCode(err error, code string) bool {
 	apiErr, ok := err.(*APIError)
 	return ok && apiErr.Code == code
+}
+
+// IsNoRoute reports whether err says the API doesn't have the call at all.
+func IsNoRoute(err error) bool {
+	apiErr, ok := err.(*APIError)
+	return ok && apiErr.NoRoute
+}
+
+func (e *APIError) noRoute(method, path string) {
+	e.NoRoute = true
+	e.Message = fmt.Sprintf("This WEC environment's API has no %s %s; it may not have prepaid plans", method, path)
+}
+
+// getQuote reads a quote whose path, without the route, the API takes for a
+// resource called "quote" and answers with an ordinary Not Found. What is
+// priced was found before, so that answer can only mean the route is missing.
+func (c *Client) getQuote(ctx context.Context, path string, query url.Values, out any) error {
+	err := c.get(ctx, path, query, out)
+	if apiErr, ok := err.(*APIError); ok && apiErr.Status == http.StatusNotFound && apiErr.Code == "not_found" {
+		apiErr.noRoute(http.MethodGet, path)
+	}
+	return err
 }
 
 func parseError(resp *http.Response, data []byte) *APIError {
@@ -71,6 +98,16 @@ func parseError(resp *http.Response, data []byte) *APIError {
 				apiErr.Extra[key] = v
 			}
 		}
+	}
+	// The router's own answers carry only the status text; a route that finds
+	// nothing says what it looked for.
+	if (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) &&
+		apiErr.Message == http.StatusText(resp.StatusCode) {
+		method, path := "", ""
+		if resp.Request != nil {
+			method, path = resp.Request.Method, strings.TrimPrefix(resp.Request.URL.Path, APIPrefix)
+		}
+		apiErr.noRoute(method, path)
 	}
 	return apiErr
 }

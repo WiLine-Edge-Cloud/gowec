@@ -167,6 +167,18 @@ func oneLine(cell string) string {
 	return strings.Join(parts, "  ")
 }
 
+// machineLabel names a machine in a question, with what tells it apart from
+// another: its state and its address.
+func machineLabel(m *wec.Machine) string {
+	detail := m.State
+	if m.PublicIP != "" {
+		detail += ", " + m.PublicIP
+	} else if len(m.Addresses) > 0 {
+		detail += ", " + m.Addresses[0].IPAddress
+	}
+	return fmt.Sprintf("%s (%s)", m.Name, detail)
+}
+
 type machineAction func(c *wec.Client, cmd *cobra.Command, machine string) (*wec.JobAccepted, error)
 
 func machineActionCmd(r *run, use, short, doing, done string, act machineAction) *cobra.Command {
@@ -193,6 +205,17 @@ func machineStopCmd(r *run) *cobra.Command {
 	var force bool
 	cmd := machineActionCmd(r, "stop", "Stop a running VM", "Stopping", "is stopped",
 		func(c *wec.Client, cmd *cobra.Command, m string) (*wec.JobAccepted, error) {
+			if force {
+				vm, err := c.GetMachine(cmd.Context(), m)
+				if err != nil {
+					return nil, err
+				}
+				if err := r.confirm("Pull the plug on "+machineLabel(vm)+"? What it hasn't written to disk is lost.",
+					"a forced stop can lose data"); err != nil {
+					return nil, err
+				}
+				m = vm.ID
+			}
 			return c.StopMachine(cmd.Context(), m, force)
 		})
 	cmd.Flags().BoolVar(&force, "force", false, "pull the plug instead of shutting down cleanly")
@@ -211,15 +234,19 @@ func machineResizeCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Resize %s to %s? The new size may cost more.", args[0], size),
-				"resizing can spend"); err != nil {
-				return err
-			}
-			accepted, err := c.ResizeMachine(cmd.Context(), args[0], size, r.idempotencyKey())
+			m, err := c.GetMachine(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
-			return r.waitJob(cmd.Context(), c, accepted, "Resizing "+args[0], args[0]+" is now "+size)
+			if err := r.confirm(fmt.Sprintf("Resize %s from %s to %s? The new size may cost more.", machineLabel(m),
+				m.ServiceOfferingName, size), "resizing can spend"); err != nil {
+				return err
+			}
+			accepted, err := c.ResizeMachine(cmd.Context(), m.ID, size, r.idempotencyKey())
+			if err != nil {
+				return err
+			}
+			return r.waitJob(cmd.Context(), c, accepted, "Resizing "+m.Name, m.Name+" is now "+size)
 		},
 	}
 	cmd.Flags().StringVar(&size, "size", "", "the new size, by name or id (gowec size list)")
@@ -264,11 +291,15 @@ func machineDeleteCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Delete %s? Its root disk is destroyed.", args[0]),
+			m, err := c.GetMachine(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if err := r.confirm(fmt.Sprintf("Delete %s? Its root disk is destroyed.", machineLabel(m)),
 				"deleting can't be undone"); err != nil {
 				return err
 			}
-			accepted, err := c.DeleteMachine(cmd.Context(), args[0])
+			accepted, err := c.DeleteMachine(cmd.Context(), m.ID)
 			if wec.IsCode(err, "use_plan_delete") {
 				return r.planDeleteHint(cmd, c, args[0], err)
 			}
@@ -276,7 +307,7 @@ func machineDeleteCmd(r *run) *cobra.Command {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.waitJob(cmd.Context(), c, accepted, "Deleting "+args[0], args[0]+" is deleted")
+			return r.waitJob(cmd.Context(), c, accepted, "Deleting "+m.Name, m.Name+" is deleted")
 		},
 	}
 }
@@ -311,9 +342,12 @@ func machineCreateCmd(r *run) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "create --name <name> --zone <zone> --template <os> --size <size> --disk <gb> --network <network>",
 		Aliases: []string{"launch", "new"},
-		Short:   "Launch a VM on a prepaid plan (charges the wallet)",
-		Long: "Launch a VM on a prepaid plan. gowec quotes the price first and asks before\n" +
-			"charging the wallet; in scripts, pass --yes, or --max-price to refuse anything dearer.",
+		Short:   "Create a VM (on prepaid, on a plan that charges the wallet)",
+		Long: "Create a VM and start it. gowec shows the price and asks first; in scripts, pass --yes.\n\n" +
+			"On a prepaid account the VM gets a plan, charged to the wallet: choose its length with\n" +
+			"--term, and pass --max-price to refuse anything dearer. Elsewhere the VM is billed while\n" +
+			"it exists, and --term, --max-price, --no-auto-renew, --backups and --public-address\n" +
+			"don't apply.",
 		Example: "  gowec vm create --name web-1 --zone princeton --template \"Ubuntu 24.04 LTS\" \\\n" +
 			"    --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet --term 12 --backups",
 		Args: cobra.NoArgs,
@@ -330,6 +364,9 @@ func machineCreateCmd(r *run) *cobra.Command {
 			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
 			quote, err := c.QuotePlan(cmd.Context(), body.Size, body.DiskGB)
 			spin.Stop()
+			if wec.IsNoRoute(err) {
+				return r.createWithoutPlan(cmd, c, body)
+			}
 			if err != nil {
 				return err
 			}
@@ -389,6 +426,85 @@ func machineCreateCmd(r *run) *cobra.Command {
 	}
 	_ = cmd.RegisterFlagCompletionFunc("term", fixed("1", "12", "24"))
 	return cmd
+}
+
+// createWithoutPlan creates a VM where the API has no prepaid plans: nothing
+// is quoted or charged up front, and the VM is billed while it exists.
+func (r *run) createWithoutPlan(cmd *cobra.Command, c *wec.Client, want wec.LaunchMachine) error {
+	for flag, instead := range map[string]string{
+		"term":           "",
+		"max-price":      "",
+		"no-auto-renew":  "",
+		"backups":        ": once the VM is ready, run gowec backup enable " + want.Name,
+		"public-address": ": once the VM is ready, run gowec address allocate --vpc <vpc> --vm " + want.Name,
+	} {
+		if cmd.Flags().Changed(flag) {
+			return usagef("--%s is for prepaid plans, and this account has none%s", flag, r.app.Refs(instead))
+		}
+	}
+	ctx := cmd.Context()
+	zoneID, err := c.ResolveZoneID(ctx, want.Zone)
+	if err != nil {
+		return err
+	}
+	templateID, err := c.ResolveTemplateID(ctx, want.Template, zoneID)
+	if err != nil {
+		return err
+	}
+	size, err := c.FindSize(ctx, want.Size, zoneID)
+	if err != nil {
+		return err
+	}
+	disk, err := c.FindRootDisk(ctx, want.DiskGB, zoneID)
+	if err != nil {
+		return err
+	}
+	network, err := c.FindNetwork(ctx, want.Network)
+	if err != nil {
+		return err
+	}
+	body := wec.DeployMachine{Name: want.Name, ZoneID: zoneID, TemplateID: templateID, SizeID: size.ID,
+		NetworkID: network.ID, DiskOfferingID: disk.ID}
+	if disk.CustomSize {
+		body.DiskGB = want.DiskGB
+	}
+	if want.SSHKey != "" {
+		key, err := c.FindSSHKey(ctx, want.SSHKey)
+		if err != nil {
+			return err
+		}
+		body.SSHKeys = []string{key.Name}
+	}
+
+	price := "not available"
+	if prices, err := c.ListPrices(ctx); err == nil {
+		for _, p := range prices {
+			if p.Offering.ID == size.ID && p.PricePerMonth != nil {
+				price = money(*p.PricePerMonth, "") + " a month for the size; the disk is billed too"
+			}
+		}
+	}
+	if r.output == "table" && !r.quiet {
+		fmt.Fprint(r.app.Err, "\n"+ui.Pairs([][2]string{
+			{"VM", ui.Bold.Render(want.Name)},
+			{"Size", size.Name},
+			{"Zone", want.Zone},
+			{"System", want.Template},
+			{"Disk", fmt.Sprintf("%d GB", want.DiskGB)},
+			{"Network", network.Name},
+			{"Price", price},
+		})+"\n")
+	}
+	if err := r.confirm(fmt.Sprintf("Create %s? It is billed while it exists.", want.Name),
+		"creating a VM can spend"); err != nil {
+		return err
+	}
+	accepted, err := c.CreateMachine(ctx, body, r.idempotencyKey())
+	if err != nil {
+		return err
+	}
+	r.app.ForgetNames()
+	return r.waitJob(ctx, c, accepted, "Creating "+want.Name, want.Name+" is running")
 }
 
 func sizeLabel(size, service string) string {

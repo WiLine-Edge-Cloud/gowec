@@ -49,6 +49,25 @@ type JobAccepted struct {
 	ResourceID string `json:"resource_id,omitempty"`
 }
 
+// DeployMachine is the body of POST /machines: a machine without a plan of
+// its own, billed while it exists. Everything but the name is an id.
+type DeployMachine struct {
+	Name           string   `json:"name"`
+	ZoneID         string   `json:"zoneid"`
+	TemplateID     string   `json:"templateid"`
+	SizeID         string   `json:"serviceofferingid"`
+	NetworkID      string   `json:"networkids"`
+	DiskOfferingID string   `json:"overridediskofferingid"`
+	DiskGB         int      `json:"rootdisksize,omitempty"` // only with a custom-size offering
+	SSHKeys        []string `json:"keypairs,omitempty"`
+}
+
+// CreateMachine creates and starts a machine where there are no prepaid plans;
+// with them, see CreateLaunch. It spends, so it needs an idempotency key.
+func (c *Client) CreateMachine(ctx context.Context, body DeployMachine, idemKey string) (*JobAccepted, error) {
+	return c.machineAction(ctx, http.MethodPost, "/machines", nil, body, idemKey)
+}
+
 func machinePath(machine string) string { return "/machines/" + PathEscape(machine) }
 
 // ListMachines returns every machine matching opts.
