@@ -69,6 +69,9 @@ func HandleError(w io.Writer, err error) int {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
+		if list, ok := apiErr.Extra[k].([]any); ok && len(list) == 0 {
+			continue
+		}
 		fmt.Fprintf(w, "  %s %s\n", ui.Dim.Render(strings.ReplaceAll(k, "_", " ")+":"), extra(apiErr.Extra[k]))
 	}
 	if hint, ok := hints[apiErr.Code]; ok {
@@ -80,14 +83,22 @@ func HandleError(w io.Writer, err error) int {
 	return ExitFailed
 }
 
+// maxListed is how many names an error lists before it only counts the rest.
+const maxListed = 50
+
 func extra(v any) string {
 	switch t := v.(type) {
 	case []any:
-		parts := make([]string, len(t))
-		for i, item := range t {
+		shown := t[:min(len(t), maxListed)]
+		parts := make([]string, len(shown))
+		for i, item := range shown {
 			parts[i] = fmt.Sprint(item)
 		}
-		return strings.Join(parts, ", ")
+		list := strings.Join(parts, ", ")
+		if more := len(t) - len(shown); more > 0 {
+			list += fmt.Sprintf(" and %d more", more)
+		}
+		return list
 	case float64:
 		return fmt.Sprintf("%g", t)
 	}

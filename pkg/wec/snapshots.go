@@ -72,7 +72,7 @@ func (c *Client) ResolveSnapshotID(ctx context.Context, snapshot string) (string
 	if IsID(snapshot) {
 		return snapshot, nil
 	}
-	snaps, err := c.ListSnapshots(ctx, "", ListOptions{Name: snapshot})
+	snaps, err := c.ListSnapshots(ctx, "", ListOptions{})
 	if err != nil {
 		return "", err
 	}

@@ -328,9 +328,14 @@ func volumeBought(r *run, name string, out map[string]any, m *wec.Machine) strin
 
 func volumeAttachCmd(r *run) *cobra.Command {
 	var machine string
+	var boot bool
 	cmd := &cobra.Command{
-		Use:               "attach <volume> --vm <vm>",
-		Short:             "Attach a data volume to a VM",
+		Use:   "attach <volume> --vm <vm> [--boot]",
+		Short: "Attach a volume to a VM",
+		Long: "Attach a volume to a VM as a data disk. With --boot it becomes the VM's boot disk:\n" +
+			"the VM must be stopped and have none, as after its own was detached.",
+		Example: "  gowec volume attach data-1 --vm web-1\n" +
+			"  gowec volume attach web-1-root --vm web-1 --boot",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: volumeArg(r),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -346,14 +351,28 @@ func volumeAttachCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			accepted, err := c.AttachVolume(cmd.Context(), id, m.ID)
+			accepted, err := c.AttachVolume(cmd.Context(), id, m.ID, boot)
 			if err != nil {
 				return err
 			}
-			return r.waitJob(cmd.Context(), c, accepted, "Attaching "+args[0]+" to "+m.Name,
-				args[0]+" is attached to "+m.Name)
+			doing := "Attaching " + args[0] + " to " + m.Name
+			if !boot || r.detach {
+				return r.waitJob(cmd.Context(), c, accepted, doing, args[0]+" is attached to "+m.Name)
+			}
+			job, err := r.followJob(cmd.Context(), c, accepted, doing)
+			if err != nil {
+				return err
+			}
+			if v, err := c.GetVolume(cmd.Context(), id); err == nil && !v.IsBoot() {
+				return fmt.Errorf("%s was attached to %s as a data disk: this WEC environment can't attach a boot disk yet, "+
+					"so detach it and use the dashboard", v.Name, m.Name)
+			}
+			return r.show(job, []string{job.ResourceID}, func() string {
+				return ui.Success(args[0]+" is the boot disk of "+m.Name) + "\n"
+			})
 		},
 	}
+	cmd.Flags().BoolVar(&boot, "boot", false, "as the boot disk of a stopped VM that has none")
 	cmd.Flags().StringVar(&machine, "vm", "", "the VM, by name or id")
 	_ = cmd.MarkFlagRequired("vm")
 	storageMachineFlag(r, cmd)
@@ -363,7 +382,7 @@ func volumeAttachCmd(r *run) *cobra.Command {
 func volumeDetachCmd(r *run) *cobra.Command {
 	return &cobra.Command{
 		Use:               "detach <volume>",
-		Short:             "Detach a data volume from its VM",
+		Short:             "Detach a volume from its VM (it asks before taking a boot disk)",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: volumeArg(r),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -375,11 +394,23 @@ func volumeDetachCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			v, err := c.GetVolume(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			done := v.Name + " is detached"
+			if v.IsBoot() {
+				if err := r.confirm(fmt.Sprintf("Detach %s? It is the boot disk of %s, which won't start without it.",
+					v.Name, v.MachineName), v.MachineName+" won't start without its boot disk"); err != nil {
+					return err
+				}
+				done += r.app.Refs("; put it back with gowec volume attach " + v.Name + " --vm " + v.MachineName + " --boot")
+			}
 			accepted, err := c.DetachVolume(cmd.Context(), id)
 			if err != nil {
 				return err
 			}
-			return r.waitJob(cmd.Context(), c, accepted, "Detaching "+args[0], args[0]+" is detached")
+			return r.waitJob(cmd.Context(), c, accepted, "Detaching "+v.Name, done)
 		},
 	}
 }
