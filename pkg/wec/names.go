@@ -28,15 +28,16 @@ func resolve[T any](items []T, want, kind string, key func(T) (id, name string))
 			matches = append(matches, id)
 		}
 	}
+	label := strings.NewReplacer("_", " ", "machine", "VM", "ssh", "SSH").Replace(kind)
 	switch len(matches) {
 	case 1:
 		return matches[0], nil
 	case 0:
 		return "", &APIError{Status: http.StatusNotFound, Code: "unknown_" + kind,
-			Message: "No " + kind + " is named " + want, Extra: map[string]any{"available": toAny(names)}}
+			Message: "No " + label + " is named " + want, Extra: map[string]any{"available": toAny(names)}}
 	default:
 		return "", &APIError{Status: http.StatusUnprocessableEntity, Code: "ambiguous_" + kind,
-			Message: "More than one " + kind + " is named " + want + "; use its id",
+			Message: "More than one " + label + " is named " + want + "; use its id",
 			Extra:   map[string]any{"matches": toAny(matches)}}
 	}
 }

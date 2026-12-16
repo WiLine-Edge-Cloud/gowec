@@ -52,21 +52,23 @@ Quotes are free. Use them to answer what something would cost:
 
 ## Spending and deleting
 
-These commands charge the wallet or destroy something:
+These commands cost money or destroy something:
 - `vm create`
-- `volume create --term`
+- `volume create`
 - `plan upgrade`
 - `plan addon add`
 - `address allocate`
+- `lb create`
 - `backup enable`
 - `plan delete-now`
 - every `delete`, `release`, `restore` and `revert`
 - `vm resize`
 
 Run one only after the person has agreed to that exact action and, for a paid one, to its quoted price.
-`vm create`, `volume create`, `plan upgrade` and `plan addon add` take `--max-price <the quoted total>`, so a
-changed price is refused instead of charged. `address allocate`, `backup enable` and `vm resize` don't take it:
-show the person the price gowec prints, and pass `--yes` only after they agree to it. Without a terminal gowec
+On prepaid, `vm create`, `volume create --term`, `plan upgrade` and `plan addon add` take `--max-price <the quoted
+total>`, so a changed price is refused instead of charged. Postpaid accounts have no plans, wallet or quotes: things
+are billed while they exist, and `--term` and `--max-price` are refused. `address allocate`, `lb create`,
+`backup enable` and `vm resize` don't take `--max-price`: show the person the price gowec prints, and pass `--yes` only after they agree to it. Without a terminal gowec
 refuses all of these unless `--yes` is passed, so pass `--yes` only with the person's agreement. If the price
 changes, gowec stops and shows the new one. Never retry at the new price on your own.
 
@@ -76,8 +78,13 @@ money.
 
 ## Changes that interrupt traffic
 
-Say so before you run any of these: `vm stop`, `vm reboot`, `vm resize`, `network restart` and `vpc restart` (every
-VM on that network or VPC), `vpn reset`, `vpn disconnect`, and firewall rule changes on a network in use.
+Say so before you run any of these: `vm stop`, `vm reboot`, `network restart` and `vpc restart` (every VM on that
+network or VPC), `network acl`, `address detach`, `vpn reset`, `vpn disconnect`, and firewall rule changes on a network
+in use. `vm stop --force`, the two restarts, `network acl`, `address detach`, `vpn reset` and `volume detach` on a boot
+disk ask first, so without a terminal they need `--yes`: pass it only with the person's agreement.
+
+`vm resize` needs a stopped VM. After detaching a boot disk, put it back with `gowec volume attach <volume> --vm <vm>
+--boot`; without `--boot` it comes back as a data disk and the VM can't start.
 
 ## Waiting and errors
 

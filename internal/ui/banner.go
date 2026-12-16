@@ -23,7 +23,7 @@ func Logo(version string) string {
 	for i, line := range logo {
 		styled := lipgloss.NewStyle().Foreground(logoShades[i]).Bold(true).Render(line)
 		if i == len(logo)-1 {
-			styled += " " + Dim.Render("v"+version)
+			styled += " " + Dim.Render("v"+strings.TrimPrefix(version, "v"))
 		}
 		b.WriteString(" " + styled + "\n")
 	}

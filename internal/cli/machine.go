@@ -226,7 +226,7 @@ func machineResizeCmd(r *run) *cobra.Command {
 	var size string
 	cmd := &cobra.Command{
 		Use:               "resize <vm> --size <size>",
-		Short:             "Change a VM's size (it may cost more)",
+		Short:             "Change a stopped VM's size (it may cost more)",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: machineArg(r),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -349,7 +349,9 @@ func machineCreateCmd(r *run) *cobra.Command {
 			"it exists, and --term, --max-price, --no-auto-renew, --backups and --public-address\n" +
 			"don't apply.",
 		Example: "  gowec vm create --name web-1 --zone princeton --template \"Ubuntu 24.04 LTS\" \\\n" +
-			"    --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet --term 12 --backups",
+			"    --size wa-gnp-1.1c-0.5gb --disk 10 --network Default-Subnet\n" +
+			"  gowec vm create --name web-2 --zone princeton --template \"Ubuntu 24.04 LTS\" \\\n" +
+			"    --size wa-gnp-1.1c-0.5gb --disk 10 --network Default-Subnet --term 12 --backups   # prepaid",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := r.client()
@@ -415,9 +417,9 @@ func machineCreateCmd(r *run) *cobra.Command {
 	f.StringVar(&body.Size, "size", "", "size name or id (gowec size list)")
 	f.IntVar(&body.DiskGB, "disk", 0, "root disk in GB, one of gowec disk list")
 	f.StringVar(&body.Network, "network", "", "network name or id")
-	f.IntVar(&body.TermMonths, "term", 1, "the plan's term in months: 1, 12 or 24")
-	f.BoolVar(&body.Backups, "backups", false, "daily backups at 03:00 UTC, the last 2 kept")
-	f.BoolVar(&body.PublicAddress, "public-address", false, "a new public address on the VM's network")
+	f.IntVar(&body.TermMonths, "term", 1, "the plan's term in months: 1, 12 or 24 (prepaid)")
+	f.BoolVar(&body.Backups, "backups", false, "daily backups at 03:00 UTC, the last 2 kept (prepaid)")
+	f.BoolVar(&body.PublicAddress, "public-address", false, "a new public address on the VM's network (prepaid)")
 	f.StringVar(&body.SSHKey, "ssh-key", "", "a registered SSH key's name (gowec ssh-key list)")
 	f.BoolVar(&noAutoRenew, "no-auto-renew", false, "end the plan at its term instead of renewing it")
 	f.Float64Var(&maxPrice, "max-price", 0, "launch without asking if the price is at most this; refuse otherwise")
@@ -431,15 +433,13 @@ func machineCreateCmd(r *run) *cobra.Command {
 // createWithoutPlan creates a VM where the API has no prepaid plans: nothing
 // is quoted or charged up front, and the VM is billed while it exists.
 func (r *run) createWithoutPlan(cmd *cobra.Command, c *wec.Client, want wec.LaunchMachine) error {
-	for flag, instead := range map[string]string{
-		"term":           "",
-		"max-price":      "",
-		"no-auto-renew":  "",
-		"backups":        ": once the VM is ready, run gowec backup enable " + want.Name,
-		"public-address": ": once the VM is ready, run gowec address allocate --vpc <vpc> --vm " + want.Name,
+	for _, flag := range []struct{ name, instead string }{
+		{"term", ""}, {"max-price", ""}, {"no-auto-renew", ""},
+		{"backups", ": once the VM is ready, run gowec backup enable " + want.Name},
+		{"public-address", ": once the VM is ready, run gowec address allocate --vpc <vpc> --vm " + want.Name},
 	} {
-		if cmd.Flags().Changed(flag) {
-			return usagef("--%s is for prepaid plans, and this account has none%s", flag, r.app.Refs(instead))
+		if cmd.Flags().Changed(flag.name) {
+			return usagef("--%s is for prepaid plans, and this account has none%s", flag.name, r.app.Refs(flag.instead))
 		}
 	}
 	ctx := cmd.Context()

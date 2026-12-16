@@ -61,6 +61,9 @@ func HandleError(w io.Writer, err error) int {
 
 	fmt.Fprintln(w, ui.Fail(ui.Bold.Render(apiErr.Message)+" "+ui.Dim.Render("("+apiErr.Code+")")))
 	for _, f := range apiErr.Fields {
+		if apiErr.Message == f.Field+": "+f.Message {
+			continue // already said
+		}
 		fmt.Fprintf(w, "  %s %s\n", ui.Yellow.Render(f.Field+":"), f.Message)
 	}
 	keys := make([]string, 0, len(apiErr.Extra))

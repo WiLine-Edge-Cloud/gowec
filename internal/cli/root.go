@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -51,6 +52,7 @@ func NewRoot(app *App) *cobra.Command {
 		// Before any body: a command that acts and only then prints must not
 		// act when it can't print.
 		PersistentPreRunE: func(*cobra.Command, []string) error {
+			r.output = strings.ToLower(r.output)
 			switch r.output {
 			case "table", "json", "yaml":
 				return nil

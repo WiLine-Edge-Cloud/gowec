@@ -178,7 +178,7 @@ func networkCreateCmd(r *run) *cobra.Command {
 		Use:     "create --name <name> --vpc <vpc> --cidr <cidr> --offering <offering>",
 		Aliases: []string{"new"},
 		Short:   "Create a network, as a tier of a VPC or on its own",
-		Example: "  gowec network create --name web --vpc prod --cidr 10.1.1.0/24 --acl default_allow \\\n" +
+		Example: "  gowec network create --name web --vpc prod --cidr 10.1.1.0/24 --acl wec_default_allow \\\n" +
 			"    --offering <offering>     # gowec network offering list",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

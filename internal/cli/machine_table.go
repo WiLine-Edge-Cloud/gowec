@@ -172,7 +172,11 @@ func machineFooter(views []machineView) string {
 	for _, v := range views {
 		counts[strings.ToLower(v.State)]++
 	}
-	parts := []string{fmt.Sprintf("%d VMs", len(views))}
+	total := fmt.Sprintf("%d VMs", len(views))
+	if len(views) == 1 {
+		total = "1 VM"
+	}
+	parts := []string{total}
 	states := make([]string, 0, len(counts))
 	for s := range counts {
 		states = append(states, s)
@@ -263,11 +267,16 @@ func machineUsage(v machineView) string {
 		return ui.Dim.Render(strings.Repeat("─", sparkWidth) + " — cpu\n" +
 			strings.Repeat(" ", sparkWidth) + " — mem")
 	}
-	mem := "— mem"
-	if v.usage.MemNow != nil {
+	// The last reading of a stopped machine is from when it ran.
+	running := strings.EqualFold(v.State, "running")
+	cpu, mem := " —", "— mem"
+	if running {
+		cpu = fmt.Sprintf(" %.0f%%", *v.usage.CPUNow)
+	}
+	if running && v.usage.MemNow != nil {
 		mem = fmt.Sprintf("%.0f%% mem", *v.usage.MemNow)
 	}
-	return ui.Accent.Render(sparkline(v.usage.CPU)) + fmt.Sprintf(" %.0f%%", *v.usage.CPUNow) + ui.Dim.Render(" cpu") +
+	return ui.Accent.Render(sparkline(v.usage.CPU)) + cpu + ui.Dim.Render(" cpu") +
 		"\n" + strings.Repeat(" ", sparkWidth+1) + ui.Dim.Render(mem)
 }
 

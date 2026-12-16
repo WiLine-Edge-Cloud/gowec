@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
@@ -18,7 +19,7 @@ func renderHelp(app *App, cmd *cobra.Command) string {
 	var b strings.Builder
 	isRoot := !cmd.HasParent()
 
-	if isRoot && !app.InShell {
+	if out, ok := app.Out.(*os.File); isRoot && !app.InShell && ok && ui.IsTerminal(out) {
 		b.WriteString(ui.Logo(app.Version))
 	}
 	title := ui.Bold.Render(cmd.CommandPath())

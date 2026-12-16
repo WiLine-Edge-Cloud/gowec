@@ -44,8 +44,8 @@ func TestCommandsThatCutTrafficNeedAYes(t *testing.T) {
 
 	for _, line := range []string{
 		"network restart front", "vpc restart prod", "vpn reset prod austin",
-		"address detach 203.0.113.9", "vm stop web-1 --force",
-		"vm delete web-1", "vm resize web-1 --size big", "backup disable web-1",
+		"address detach 203.0.113.9", "vm stop web-1 --force", "network acl front web-acl",
+		"volume detach web-1-root", "vm delete web-1", "vm resize web-1 --size big", "backup disable web-1",
 		"ssh-key delete laptop", "snapshot policy delete pol-1",
 	} {
 		err := Execute(context.Background(), app, strings.Fields(line))

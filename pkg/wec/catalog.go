@@ -115,6 +115,15 @@ func (c *Client) FindRootDisk(ctx context.Context, gb int, zoneID string) (*Disk
 	return custom, nil
 }
 
+// FindZone reads one zone by name or id.
+func (c *Client) FindZone(ctx context.Context, zone string) (*Zone, error) {
+	all, err := c.ListZones(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return findRef(all, zone, "zone", func(z Zone) (string, string) { return z.ID, z.Name })
+}
+
 // ResolveZoneID turns a zone name or id into its id.
 func (c *Client) ResolveZoneID(ctx context.Context, zone string) (string, error) {
 	zones, err := c.ListZones(ctx)

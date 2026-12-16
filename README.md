@@ -8,8 +8,9 @@ It works two ways:
 - **Interactive console:** run `gowec` alone.
 - **One-shot commands:** `gowec vm start web-1`, for scripts and CI.
 
-> **Prepaid accounts.** gowec works with prepaid WEC accounts, through the public
-> API at `https://prepaid-cloudapi.wiline.com`.
+> **Prepaid and postpaid accounts.** gowec works with both. It talks to the prepaid API,
+> `https://prepaid-cloudapi.wiline.com`, unless you log in with `--api-url` and your account's
+> API host. Plans, the wallet, bundles and price quotes exist only on prepaid.
 
 ---
 
@@ -94,6 +95,7 @@ gowec auth logout                                  # forget the saved key (it st
 **Contexts.** Each key is saved under a *context*: an API host plus a key.
 - Contexts live in `~/.config/gowec/config.yaml`, readable by you only (mode 0600).
 - `gowec context list` lists them, and `gowec context use <name>` switches.
+- A name that isn't saved, in `--context` or `GOWEC_CONTEXT`, stops the command before it sends anything.
 - The default host is the prepaid deployment, `https://prepaid-cloudapi.wiline.com`.
 
 | Environment variable | What it does |
@@ -135,14 +137,16 @@ gowec <resource> <action> [target] [flags]
 
 - **Targets are names or ids.** Name lookup ignores case.
   - Addresses also take the IP.
-  - Tickets take their number (as in the emails) or their id.
+  - Tickets take their number (as in the emails) or their id, however old they are.
   - ACL rules take their number.
-- **Unknown or ambiguous names fail.** The error lists the names that exist, or the ids that match, so you can pick one.
+- **Unknown or ambiguous names fail.** The error lists the names that exist (up to 50), or the ids that match, so you can pick one. For a VM it doesn't list them: see `gowec vm list`.
 - **Resource names have aliases.** Every resource accepts its plural, plus short forms: `machine` and `instance` for `vm`, `vol`, `ip`, `fw`, `ctx`.
 
 `gowec --help` and `gowec <resource> --help` show every command, its flags (required ones first) and examples.
 
 ## Commands
+
+These are examples. `gowec --help` and `gowec <resource> --help` are the full list.
 
 ### VMs
 
@@ -151,14 +155,17 @@ gowec vm list                         # the instances table (below)
 gowec vm list --status stopped -q     # ids only
 gowec vm get web-1                    # everything about one VM
 gowec vm start web-1                  # waits until WEC is done
-gowec vm stop web-1 --force           # pull the plug
+gowec vm stop web-1 --force           # pull the plug; asks first
 gowec vm reboot web-1 -d              # detach: print the job id instead of waiting
-gowec vm resize web-1 --size wa-gnp-1.2c-4gb
+gowec vm resize web-1 --size wa-gnp-1.2c-4gb   # the VM must be stopped
 gowec vm rename web-1 --name api-1
 gowec vm delete web-1
 gowec vm create --name web-2 --zone princeton --template "Ubuntu 24.04 LTS" \
-  --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet --term 12 --backups
+  --size wa-gnp-1.1c-0.5gb --disk 10 --network Default-Subnet --ssh-key laptop
 ```
+
+On prepaid, `vm create` puts the VM on a plan: add `--term`, and `--backups` or `--public-address` if you want them.
+On postpaid the VM is billed while it exists, and those flags are refused. Turn backups on or add an address once it runs.
 
 `vm list` matches the portal's instances table. Each VM takes two lines:
 
@@ -209,9 +216,12 @@ gowec volume create --name data-1 --zone princeton --offering s-nvme-1-50gb --te
 gowec volume create --name scratch --zone princeton --offering Custom --size 200 --vm web-1
 gowec volume attach data-1 --vm web-1
 gowec volume detach data-1
+gowec volume attach web-1-root --vm web-1 --boot   # put a detached boot disk back
 gowec volume resize data-1 --size 100
 gowec volume delete data-1
 ```
+
+Detaching a boot disk asks first: the VM can't start until it is back.
 
 Snapshots of a volume, snapshots of a whole VM, and snapshot schedules:
 
@@ -249,6 +259,8 @@ Schedules take `--interval` (hourly, daily, weekly or monthly) and `--at`:
 gowec vpc list                                # with its networks and source NAT address
 gowec vpc get prod
 gowec network list --vpc prod
+gowec network get Default-Subnet              # its range, its ACL and the VMs on it
+gowec network acl Default-Subnet web-acl      # put it on another network ACL; asks first
 gowec network rules Default-Subnet
 gowec network offering list                   # the kinds of network --offering takes
 gowec vpc offering list
@@ -280,7 +292,33 @@ A rule without `--cidr` applies to any address.
 Renaming, restarting and deleting:
 - `network` and `vpc` both have `rename`, `restart` and `delete`.
 - `vpc` also has `source-nat`, which changes the address outbound traffic leaves from.
-- A restart briefly interrupts traffic for every VM on that network or VPC.
+- A restart briefly interrupts traffic for every VM on that network or VPC, so it asks first.
+
+Load balancers: one public address in front of machines on a VPC subnet:
+
+```bash
+gowec lb create web --vpc prod --subnet front --listener 80:8080 --vm web-1,web-2
+gowec lb list --vpc prod
+gowec lb get web --vpc prod                              # address, listeners and machines
+gowec lb machines add web --vpc prod --vm web-3
+gowec lb machines remove web --vpc prod --vm web-1
+gowec lb listeners add web 8443:8443,algorithm=leastconn --vpc prod
+gowec lb listeners update web 80 --vpc prod --sticky cookie
+gowec lb delete web --vpc prod --release-address
+```
+
+HTTPS that ends on the balancer needs a certificate first:
+
+```bash
+gowec lb certs upload web-cert --cert fullchain.pem --key privkey.pem
+gowec lb listeners add web 443:8080,protocol=https,cert=web-cert --vpc prod
+gowec lb certs list
+```
+
+- A listener is `PUBLIC:PRIVATE`, then optional settings: `algorithm`, `sticky`, `protocol`, `cert`, `allow`
+  (who can connect) and `vm` (which machines that port uses). `gowec lb create --help` explains each one.
+- HTTPS listeners aren't available in every region yet.
+- On prepaid a balancer costs its public address, charged monthly, and deleting it releases the address.
 
 Site-to-site VPN: IPsec tunnels from a VPC to your offices' routers. An office is
 saved once and can connect to several VPCs.
@@ -359,7 +397,7 @@ Every command that charges the wallet or destroys something asks first.
 - `plan upgrade`
 - `plan addon add`
 
-`address allocate` and `backup enable` also price the charge before asking: the question says what the wallet is charged for the first month, or that the VM's plan already includes it.
+`address allocate`, `backup enable` and `lb create` also price the charge before asking: the question says what the wallet is charged for the first month, or that the VM's plan already includes it. On postpaid there is no price to show, and the question says so.
 
 ```
 VM       web-2
@@ -372,7 +410,11 @@ Total    $29.28  ($2.44 a month)
 
 **Other paid or destructive commands ask without a quote:**
 - deletes, releases, restores and reverts;
-- `vm resize`.
+- `vm resize`, and `vm create` and `volume create` on postpaid.
+
+**Commands that cut traffic or stop a VM from starting ask too:** `network restart`, `network acl`, `vpc restart`, `vpn reset`, `address detach`, `vm stop --force`, and `volume detach` on a boot disk.
+
+Questions about one thing name it, with its state or address, so a wrong target shows before you answer.
 
 **Without a terminal, gowec never guesses.** Every one of these refuses unless you pass `--yes`.
 
@@ -398,7 +440,7 @@ gowec never turns one into the other for you, because a plan delete moves money.
 | Flag | Output |
 |---|---|
 | `-o table` (default) | Tables and detail views for people |
-| `-o json`, `-o yaml` | The API's own objects, unchanged |
+| `-o json`, `-o yaml` | The API's own objects; fields without a value are left out |
 | `-q` | Ids only, one per line |
 
 - **Colours** are off when output is piped or `NO_COLOR` is set.
@@ -451,7 +493,7 @@ gowec vm list --status running -q | while read id; do
 done
 
 gowec vm create --name ci-runner --zone princeton --template "Ubuntu 24.04 LTS" \
-  --size wa-gnp-1.1c-1gb --disk 20 --network Default-Subnet --max-price 7 -o json
+  --size wa-gnp-1.1c-1gb --disk 10 --network Default-Subnet --max-price 7 -o json   # on postpaid, --yes instead
 ```
 
 - **Retries:** gowec retries rate limits (respecting `Retry-After`) and brief outages.

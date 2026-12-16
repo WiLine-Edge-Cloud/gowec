@@ -85,14 +85,9 @@ func bundleCity(cmd *cobra.Command, c *wec.Client, zone string) (string, error) 
 	if zone == "" {
 		return "", nil
 	}
-	zones, err := c.ListZones(cmd.Context())
+	z, err := c.FindZone(cmd.Context(), zone)
 	if err != nil {
 		return "", err
 	}
-	for _, z := range zones {
-		if z.ID == zone || strings.EqualFold(z.Name, zone) {
-			return strings.ToLower(z.Name), nil
-		}
-	}
-	return "", usagef("no zone is named %s: see gowec zone list", zone)
+	return strings.ToLower(z.Name), nil
 }
