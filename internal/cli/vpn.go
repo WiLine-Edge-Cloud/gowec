@@ -281,28 +281,50 @@ func vpnConnectCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if vpn.Gateway == nil {
-				accepted, err := c.EnableVPN(ctx, v.ID, r.idempotencyKey())
-				if err != nil {
-					return err
-				}
-				if err := r.waitStep(ctx, c, accepted, "Enabling the VPN on "+v.Name); err != nil {
-					return err
-				}
-			}
-			created := false
+			// The office first: its key may be missing, or the API may refuse it,
+			// and the VPC must not be left with a VPN it didn't have.
+			newOffice, enabled := false, false
 			if officeID == "" {
 				if officeID, err = of.createOffice(ctx, r, c); err != nil {
 					return err
 				}
-				created = true
+				newOffice = true
+			}
+			undo := func() {
+				if enabled {
+					accepted, err := c.DisableVPN(ctx, v.ID)
+					if err == nil {
+						err = r.waitStep(ctx, c, accepted, "Turning the VPN on "+v.Name+" off again")
+					}
+					if err != nil {
+						fmt.Fprintln(r.app.Err, ui.Warn(v.Name+"'s VPN is still on. Turn it off with: "+r.app.Refs("gowec vpn disable "+v.Name)))
+					}
+				}
+				if newOffice {
+					accepted, err := c.DeleteVPNOffice(ctx, officeID)
+					if err == nil {
+						err = r.waitStep(ctx, c, accepted, "Removing the office")
+					}
+					if err != nil {
+						fmt.Fprintln(r.app.Err, ui.Warn("The new office is still saved. Remove it with: "+r.app.Refs("gowec vpn office delete "+officeID)))
+					}
+					r.app.ForgetNames()
+				}
+			}
+			if vpn.Gateway == nil {
+				accepted, err := c.EnableVPN(ctx, v.ID, r.idempotencyKey())
+				if err == nil {
+					err = r.waitStep(ctx, c, accepted, "Enabling the VPN on "+v.Name)
+				}
+				if err != nil {
+					undo()
+					return err
+				}
+				enabled = true
 			}
 			accepted, err := c.ConnectVPN(ctx, v.ID, officeID, passive, r.idempotencyKey())
 			if err != nil {
-				if created { // don't leave a new office behind that nothing uses
-					_, _ = c.DeleteVPNOffice(ctx, officeID)
-					r.app.ForgetNames()
-				}
+				undo()
 				return err
 			}
 			return r.waitNet(ctx, c, accepted, "Connecting "+v.Name, v.Name+" is connected · check it with gowec vpn get "+v.Name)
