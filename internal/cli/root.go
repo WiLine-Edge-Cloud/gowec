@@ -95,7 +95,7 @@ func NewRoot(app *App) *cobra.Command {
 		cmd.GroupID = "follow"
 		root.AddCommand(cmd)
 	}
-	for _, cmd := range []*cobra.Command{authCmd(r), contextCmd(r), versionCmd(r)} {
+	for _, cmd := range []*cobra.Command{authCmd(r), contextCmd(r), skillCmd(r), versionCmd(r)} {
 		cmd.GroupID = "setup"
 		root.AddCommand(cmd)
 	}

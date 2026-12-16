@@ -22,6 +22,7 @@ It works two ways:
 - [Commands](#commands)
 - [Spending and deleting](#spending-and-deleting)
 - [Output, errors and exit codes](#output-errors-and-exit-codes)
+- [AI agents](#ai-agents)
 - [Scripts and CI](#scripts-and-ci)
 - [Known limits](#known-limits)
 - [Development](#development)
@@ -417,6 +418,29 @@ gowec never turns one into the other for you, because a plan delete moves money.
 | 1 | The API refused, a job failed, or you answered no |
 | 2 | The command was wrong (unknown command or flag, missing argument), or it needs `--yes` |
 | 130 | Interrupted |
+
+## AI agents
+
+`gowec skill` prints a skill for AI agents: a `SKILL.md` that says what gowec does, how to read and price things,
+when to ask before spending or deleting, and what the exit codes mean. Any agent harness can load it.
+
+```bash
+gowec skill                              # print it
+gowec skill > SKILL.md                   # save it wherever your harness reads instructions
+gowec skill install                      # ~/.agents/skills/gowec/SKILL.md, linked from ~/.claude/skills/gowec
+gowec skill install --dir ~/.codex/skills  # only <dir>/gowec/SKILL.md
+```
+
+- **Where it goes:** `~/.agents/skills` is the folder Codex, Gemini CLI, GitHub Copilot, Cursor and OpenCode read.
+  Claude Code reads only `~/.claude/skills`, so the install links `~/.claude/skills/gowec` to the same copy.
+
+- **Updating:** run `gowec skill install` again after updating gowec. It replaces a skill it wrote before.
+- **Your own copy:** a skill named gowec that gowec didn't write is left alone, unless you pass `--force`.
+  `--force` replaces another skill named gowec; it never deletes a folder holding other files.
+- **Windows:** where links need admin rights or Developer Mode, `~/.claude/skills/gowec` gets a copy of the skill
+  instead of a link.
+- **The key:** the skill tells the agent never to ask for the API key, print it or put it on a command line.
+  Log in yourself with `gowec auth login`, or give the agent a key that can only read.
 
 ## Scripts and CI
 
