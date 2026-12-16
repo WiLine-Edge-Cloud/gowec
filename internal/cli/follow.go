@@ -55,8 +55,8 @@ func jobPairs(job *wec.Job) string {
 		{"Resource", dash(strings.TrimSpace(job.ResourceType + " " + job.ResourceID))},
 		{"Created", dash(job.Created)},
 	}
-	if job.ErrorCode != nil {
-		pairs = append(pairs, [2]string{"Error", fmt.Sprintf("WEC error %d", *job.ErrorCode)})
+	if job.Status == "failed" {
+		pairs = append(pairs, [2]string{"Error", jobError(job)})
 	}
 	return ui.Pairs(pairs)
 }
