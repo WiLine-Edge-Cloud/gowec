@@ -2,6 +2,8 @@ package wec
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"net/url"
 )
 
@@ -67,6 +69,50 @@ func (c *Client) ListTemplates(ctx context.Context, zoneID string) ([]Template, 
 // ListDisks returns the root disk sizes, optionally for one zone (id).
 func (c *Client) ListDisks(ctx context.Context, zoneID string) ([]Disk, error) {
 	return listAll[Disk](ctx, c, "/disks", zoneQuery(zoneID))
+}
+
+// ResolveTemplateID turns a template name or id into its id, in one zone (id).
+func (c *Client) ResolveTemplateID(ctx context.Context, template, zoneID string) (string, error) {
+	all, err := c.ListTemplates(ctx, zoneID)
+	if err != nil {
+		return "", err
+	}
+	return resolve(all, template, "template", func(t Template) (string, string) { return t.ID, t.Name })
+}
+
+// FindSize reads one machine size by name or id, in one zone (id).
+func (c *Client) FindSize(ctx context.Context, size, zoneID string) (*Size, error) {
+	all, err := c.ListSizes(ctx, zoneID)
+	if err != nil {
+		return nil, err
+	}
+	return findRef(all, size, "size", func(s Size) (string, string) { return s.ID, s.Name })
+}
+
+// FindRootDisk finds the disk offering for a root disk of gb: the one of
+// exactly that size, else the one that takes any size.
+func (c *Client) FindRootDisk(ctx context.Context, gb int, zoneID string) (*Disk, error) {
+	all, err := c.ListDisks(ctx, zoneID)
+	if err != nil {
+		return nil, err
+	}
+	var custom *Disk
+	var sizes []any
+	for i, d := range all {
+		switch {
+		case d.CustomSize:
+			custom = &all[i]
+		case d.SizeGB == float64(gb):
+			return &all[i], nil
+		default:
+			sizes = append(sizes, fmt.Sprintf("%g GB", d.SizeGB))
+		}
+	}
+	if custom == nil {
+		return nil, &APIError{Status: http.StatusNotFound, Code: "unknown_disk_size",
+			Message: fmt.Sprintf("There is no %d GB disk", gb), Extra: map[string]any{"available": sizes}}
+	}
+	return custom, nil
 }
 
 // ResolveZoneID turns a zone name or id into its id.
