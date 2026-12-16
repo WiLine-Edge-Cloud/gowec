@@ -86,16 +86,15 @@ func (c *Client) FindDiskOffering(ctx context.Context, offering, zoneID string) 
 	return &Disk{ID: id}, nil
 }
 
-// CreateVolume is the body of POST /volumes. Zone, offering and machine are ids.
+// CreateVolume is the body of POST /volumes. Zone and offering are ids.
 type CreateVolume struct {
 	Name           string `json:"name"`
 	ZoneID         string `json:"zone_id"`
 	DiskOfferingID string `json:"disk_offering_id"`
 	SizeGB         int    `json:"size_gb,omitempty"`
-	MachineID      string `json:"machine_id,omitempty"`
 }
 
-// CreateVolume makes a data volume (postpaid accounts; a prepaid account is
+// CreateVolume makes a detached data volume (postpaid accounts; a prepaid account is
 // refused with use_volume_plan). It can spend, so it needs an idempotency key.
 func (c *Client) CreateVolume(ctx context.Context, body CreateVolume, idemKey string) (*JobAccepted, error) {
 	return c.machineAction(ctx, http.MethodPost, "/volumes", nil, body, idemKey)
