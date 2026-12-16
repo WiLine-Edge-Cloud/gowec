@@ -261,6 +261,10 @@ func findACLRule(ctx context.Context, c *wec.Client, acl *wec.NetworkACL, ref st
 	if err != nil {
 		return nil, err
 	}
+	return pickACLRule(rules, acl, ref)
+}
+
+func pickACLRule(rules []wec.ACLRule, acl *wec.NetworkACL, ref string) (*wec.ACLRule, error) {
 	number, numErr := strconv.Atoi(ref)
 	for i, rule := range rules {
 		if strings.EqualFold(rule.ID, ref) || (numErr == nil && rule.Number == number) {
@@ -268,6 +272,37 @@ func findACLRule(ctx context.Context, c *wec.Client, acl *wec.NetworkACL, ref st
 		}
 	}
 	return nil, usagef("%s has no rule %s; see gowec firewall acl rules %s", acl.Name, ref, acl.Name)
+}
+
+// moveNeighbours are the two rules a moved rule goes between, next to the
+// anchor. The API reads a missing next as the bottom of the ACL and a missing
+// previous as the top, so one is empty only when the anchor is at that end.
+// With no ruleID they are the anchor and the rule beside it now.
+func moveNeighbours(rules []wec.ACLRule, ruleID, anchorID string, before bool) (previousID, nextID string) {
+	ordered := make([]wec.ACLRule, 0, len(rules))
+	for _, rule := range rules {
+		if rule.ID != ruleID {
+			ordered = append(ordered, rule)
+		}
+	}
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Number < ordered[j].Number })
+	for i, rule := range ordered {
+		if rule.ID != anchorID {
+			continue
+		}
+		if before {
+			nextID = rule.ID
+			if i > 0 {
+				previousID = ordered[i-1].ID
+			}
+		} else {
+			previousID = rule.ID
+			if i+1 < len(ordered) {
+				nextID = ordered[i+1].ID
+			}
+		}
+	}
+	return previousID, nextID
 }
 
 // ruleFlags are the flags that describe an ACL or security group rule.
@@ -463,7 +498,11 @@ func aclRuleMoveCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rule, err := findACLRule(cmd.Context(), c, a, args[1])
+			rules, err := c.ListACLRules(cmd.Context(), a.ID)
+			if err != nil {
+				return err
+			}
+			rule, err := pickACLRule(rules, a, args[1])
 			if err != nil {
 				return err
 			}
@@ -471,14 +510,20 @@ func aclRuleMoveCmd(r *run) *cobra.Command {
 			if before != "" {
 				other, where = before, "before"
 			}
-			anchor, err := findACLRule(cmd.Context(), c, a, other)
+			anchor, err := pickACLRule(rules, a, other)
 			if err != nil {
 				return err
 			}
-			previousID, nextID := anchor.ID, ""
-			if before != "" {
-				previousID, nextID = "", anchor.ID
+			if anchor.ID == rule.ID {
+				return usagef("rule %d can't be moved %s itself", rule.Number, where)
 			}
+			// The API fails a move to where the rule already is.
+			if previousID, nextID := moveNeighbours(rules, "", anchor.ID, before != ""); rule.ID == previousID || rule.ID == nextID {
+				return r.show(rule, []string{rule.ID}, func() string {
+					return ui.Success(fmt.Sprintf("Rule %d already comes %s rule %d", rule.Number, where, anchor.Number)) + "\n"
+				})
+			}
+			previousID, nextID := moveNeighbours(rules, rule.ID, anchor.ID, before != "")
 			accepted, err := c.MoveACLRule(cmd.Context(), a.ID, rule.ID, previousID, nextID)
 			if err != nil {
 				return err
