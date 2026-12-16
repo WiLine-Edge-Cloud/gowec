@@ -108,8 +108,8 @@ func (c *Client) UpdateACLRule(ctx context.Context, aclID, ruleID string, rule A
 	return c.machineAction(ctx, http.MethodPut, aclRulePath(aclID, ruleID), nil, rule, "")
 }
 
-// MoveACLRule moves a rule (ids) to right after previousID, or right before
-// nextID. Give one of them.
+// MoveACLRule moves a rule (ids) between previousID and nextID. Without
+// nextID it goes to the bottom of the ACL, without previousID to the top.
 func (c *Client) MoveACLRule(ctx context.Context, aclID, ruleID, previousID, nextID string) (*JobAccepted, error) {
 	body := map[string]string{}
 	if previousID != "" {
