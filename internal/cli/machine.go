@@ -167,6 +167,18 @@ func oneLine(cell string) string {
 	return strings.Join(parts, "  ")
 }
 
+// machineLabel names a machine in a question, with what tells it apart from
+// another: its state and its address.
+func machineLabel(m *wec.Machine) string {
+	detail := m.State
+	if m.PublicIP != "" {
+		detail += ", " + m.PublicIP
+	} else if len(m.Addresses) > 0 {
+		detail += ", " + m.Addresses[0].IPAddress
+	}
+	return fmt.Sprintf("%s (%s)", m.Name, detail)
+}
+
 type machineAction func(c *wec.Client, cmd *cobra.Command, machine string) (*wec.JobAccepted, error)
 
 func machineActionCmd(r *run, use, short, doing, done string, act machineAction) *cobra.Command {
@@ -193,6 +205,17 @@ func machineStopCmd(r *run) *cobra.Command {
 	var force bool
 	cmd := machineActionCmd(r, "stop", "Stop a running VM", "Stopping", "is stopped",
 		func(c *wec.Client, cmd *cobra.Command, m string) (*wec.JobAccepted, error) {
+			if force {
+				vm, err := c.GetMachine(cmd.Context(), m)
+				if err != nil {
+					return nil, err
+				}
+				if err := r.confirm("Pull the plug on "+machineLabel(vm)+"? What it hasn't written to disk is lost.",
+					"a forced stop can lose data"); err != nil {
+					return nil, err
+				}
+				m = vm.ID
+			}
 			return c.StopMachine(cmd.Context(), m, force)
 		})
 	cmd.Flags().BoolVar(&force, "force", false, "pull the plug instead of shutting down cleanly")
@@ -211,15 +234,19 @@ func machineResizeCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Resize %s to %s? The new size may cost more.", args[0], size),
-				"resizing can spend"); err != nil {
-				return err
-			}
-			accepted, err := c.ResizeMachine(cmd.Context(), args[0], size, r.idempotencyKey())
+			m, err := c.GetMachine(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
-			return r.waitJob(cmd.Context(), c, accepted, "Resizing "+args[0], args[0]+" is now "+size)
+			if err := r.confirm(fmt.Sprintf("Resize %s from %s to %s? The new size may cost more.", machineLabel(m),
+				m.ServiceOfferingName, size), "resizing can spend"); err != nil {
+				return err
+			}
+			accepted, err := c.ResizeMachine(cmd.Context(), m.ID, size, r.idempotencyKey())
+			if err != nil {
+				return err
+			}
+			return r.waitJob(cmd.Context(), c, accepted, "Resizing "+m.Name, m.Name+" is now "+size)
 		},
 	}
 	cmd.Flags().StringVar(&size, "size", "", "the new size, by name or id (gowec size list)")
@@ -264,11 +291,15 @@ func machineDeleteCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Delete %s? Its root disk is destroyed.", args[0]),
+			m, err := c.GetMachine(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if err := r.confirm(fmt.Sprintf("Delete %s? Its root disk is destroyed.", machineLabel(m)),
 				"deleting can't be undone"); err != nil {
 				return err
 			}
-			accepted, err := c.DeleteMachine(cmd.Context(), args[0])
+			accepted, err := c.DeleteMachine(cmd.Context(), m.ID)
 			if wec.IsCode(err, "use_plan_delete") {
 				return r.planDeleteHint(cmd, c, args[0], err)
 			}
@@ -276,7 +307,7 @@ func machineDeleteCmd(r *run) *cobra.Command {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.waitJob(cmd.Context(), c, accepted, "Deleting "+args[0], args[0]+" is deleted")
+			return r.waitJob(cmd.Context(), c, accepted, "Deleting "+m.Name, m.Name+" is deleted")
 		},
 	}
 }
