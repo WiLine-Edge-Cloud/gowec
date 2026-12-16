@@ -92,6 +92,20 @@ func (c *Config) Names() []string {
 	return names
 }
 
+// Unknown is the context asked for with --context (flag) or $GOWEC_CONTEXT when
+// none is saved under that name, else empty. A command must stop on one: its
+// host would otherwise be the default one, another environment.
+func (c *Config) Unknown(flag string) string {
+	name := flag
+	if name == "" {
+		name = os.Getenv("GOWEC_CONTEXT")
+	}
+	if c.Contexts[name] != nil {
+		return ""
+	}
+	return name
+}
+
 // Active is the context a command runs against, after the environment's say.
 type Active struct {
 	Name   string

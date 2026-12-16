@@ -189,6 +189,9 @@ func Expiry(at time.Time) string {
 
 // Status is the shell's one-line description of the active context.
 func Status(app *App, flag string) (line string, expired bool) {
+	if name := app.Cfg.Unknown(flag); name != "" {
+		return ui.Red.Render("●") + " " + unknownContext(app.Cfg, name).Error(), false
+	}
 	active := app.Cfg.Resolve(flag)
 	if active.Token == "" {
 		return ui.Yellow.Render("●") + " not logged in " + ui.Dim.Render("— run auth login"), false
