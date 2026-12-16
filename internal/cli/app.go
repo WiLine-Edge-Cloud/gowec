@@ -166,8 +166,12 @@ func (r *run) confirm(question, needs string) error {
 	return nil
 }
 
-// waitJob follows a CloudStack job to its end, unless --detach.
+// waitJob follows a CloudStack job to its end, unless --detach. An action
+// the API finished in its answer has no job, and is already done.
 func (r *run) waitJob(ctx context.Context, c *wec.Client, accepted *wec.JobAccepted, doing, done string) error {
+	if accepted.JobID == "" {
+		return r.show(accepted, []string{accepted.ResourceID}, func() string { return ui.Success(done) + "\n" })
+	}
 	if r.detach {
 		return r.show(accepted, []string{accepted.JobID}, func() string {
 			return ui.Success(doing+" · job "+accepted.JobID) + "\n" +

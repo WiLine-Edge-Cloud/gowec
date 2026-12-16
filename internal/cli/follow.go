@@ -36,6 +36,9 @@ func jobCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if args[0] == "" {
+				return usagef("job wait needs a job id")
+			}
 			r.detach = false
 			return r.waitJob(cmd.Context(), c, &wec.JobAccepted{JobID: args[0]}, "Waiting for job "+args[0],
 				"job "+args[0]+" succeeded")
