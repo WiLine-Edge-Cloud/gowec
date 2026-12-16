@@ -55,7 +55,7 @@ func contextCmd(r *run) *cobra.Command {
 		},
 		RunE: func(_ *cobra.Command, args []string) error {
 			if r.app.Cfg.Contexts[args[0]] == nil {
-				return usagef("no context %q: create it with gowec auth login --context %s", args[0], args[0])
+				return unknownContext(r.app.Cfg, args[0])
 			}
 			r.app.Cfg.CurrentContext = args[0]
 			if err := r.app.Cfg.Save(); err != nil {
