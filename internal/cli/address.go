@@ -244,6 +244,10 @@ func addressDetachCmd(r *run) *cobra.Command {
 			if a.StaticNATMachineID == "" {
 				return usagef("%s isn't pointed at a VM", a.IPAddress)
 			}
+			if err := r.confirm(fmt.Sprintf("Detach %s from %s? The VM can't be reached there any more.", a.IPAddress,
+				a.StaticNATMachineName), "detaching cuts traffic"); err != nil {
+				return err
+			}
 			accepted, err := c.DisableStaticNAT(cmd.Context(), a.ID)
 			if err != nil {
 				return err

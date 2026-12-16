@@ -16,6 +16,15 @@ func (c *Client) ListSSHKeys(ctx context.Context) ([]SSHKey, error) {
 	return listAll[SSHKey](ctx, c, "/ssh-keys", ListOptions{})
 }
 
+// FindSSHKey reads one SSH key by name.
+func (c *Client) FindSSHKey(ctx context.Context, name string) (*SSHKey, error) {
+	all, err := c.ListSSHKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return findRef(all, name, "ssh_key", func(k SSHKey) (string, string) { return k.Name, k.Name })
+}
+
 // AddSSHKey registers a public key under name.
 func (c *Client) AddSSHKey(ctx context.Context, name, publicKey string) (*SSHKey, error) {
 	var k SSHKey

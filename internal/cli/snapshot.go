@@ -518,8 +518,16 @@ func snapshotPolicyDeleteCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm("Stop this snapshot schedule? The snapshots it took stay.",
-				"deleting a schedule"); err != nil {
+			p, err := c.FindSnapshotPolicy(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			volume := "volume " + p.VolumeID
+			if v, err := c.GetVolume(cmd.Context(), p.VolumeID); err == nil {
+				volume = v.Name
+			}
+			if err := r.confirm(fmt.Sprintf("Stop snapshotting %s %s? The snapshots it took stay.", volume,
+				storageSchedule(p.IntervalType, p.Schedule)), "deleting a schedule"); err != nil {
 				return err
 			}
 			if err := c.DeleteSnapshotPolicy(cmd.Context(), args[0]); err != nil {
