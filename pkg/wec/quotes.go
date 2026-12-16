@@ -34,7 +34,7 @@ func (c *Client) QuoteAddress(ctx context.Context, vpcID, machineID string) (*Mo
 // month of its new public address. An API without the route answers 404.
 func (c *Client) QuoteLoadBalancer(ctx context.Context, vpcID string) (*MonthQuote, error) {
 	var out MonthQuote
-	return &out, c.get(ctx, lbPath(vpcID, "")+"/quote", nil, &out)
+	return &out, c.getQuote(ctx, lbPath(vpcID, "")+"/quote", nil, &out)
 }
 
 // QuoteBackups prices turning a machine's backups on (name or id).

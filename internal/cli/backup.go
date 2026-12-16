@@ -219,13 +219,13 @@ func backupEnableCmd(r *run) *cobra.Command {
 				return err
 			}
 			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
-			quote, err := c.QuoteBackups(cmd.Context(), m.ID)
+			charge, err := chargeOf(c.QuoteBackups(cmd.Context(), m.ID))
 			spin.Stop()
 			if err != nil {
 				r.planAddonHint(err, m.Name, "backups", "backups are")
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Turn backups on for %s (%s)?%s", m.Name, o.Name, chargeNote(quote)),
+			if err := r.confirm(fmt.Sprintf("Turn backups on for %s (%s)?%s", m.Name, o.Name, charge),
 				"turning backups on can charge the wallet"); err != nil {
 				return err
 			}

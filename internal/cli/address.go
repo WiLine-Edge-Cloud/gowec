@@ -71,13 +71,13 @@ func addressAllocateCmd(r *run) *cobra.Command {
 				machineID, forName = m.ID, " for "+m.Name
 			}
 			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
-			quote, err := c.QuoteAddress(ctx, v.ID, machineID)
+			charge, err := chargeOf(c.QuoteAddress(ctx, v.ID, machineID))
 			spin.Stop()
 			if err != nil {
 				r.planAddonHint(err, machine, "address", "public address is")
 				return err
 			}
-			question := fmt.Sprintf("Allocate a public address in %s%s?%s", v.Name, forName, chargeNote(quote))
+			question := fmt.Sprintf("Allocate a public address in %s%s?%s", v.Name, forName, charge)
 			if err := r.confirm(question, "allocating can charge the wallet"); err != nil {
 				return err
 			}
@@ -191,9 +191,8 @@ func addressAttachCmd(r *run) *cobra.Command {
 	return cmd
 }
 
-// natNetwork is the network static NAT forwards to: the one asked for, or,
-// for a machine on several networks, its only one in the address's VPC.
-// Empty leaves the choice to the cloud.
+// natNetwork is the network static NAT forwards to: the one asked for, or the
+// machine's only one in the address's VPC. Empty leaves the choice to the API.
 func natNetwork(ctx context.Context, c *wec.Client, a *wec.Address, m *wec.Machine, network string) (string, error) {
 	if network != "" {
 		n, err := c.FindNetwork(ctx, network)
@@ -202,7 +201,7 @@ func natNetwork(ctx context.Context, c *wec.Client, a *wec.Address, m *wec.Machi
 		}
 		return n.ID, nil
 	}
-	if len(m.Addresses) < 2 || a.VPCID == "" {
+	if a.VPCID == "" {
 		return "", nil
 	}
 	networks, err := c.ListNetworks(ctx, wec.ListOptions{})
