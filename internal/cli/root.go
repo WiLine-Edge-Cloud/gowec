@@ -48,6 +48,15 @@ func NewRoot(app *App) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
+		// Before any body: a command that acts and only then prints must not
+		// act when it can't print.
+		PersistentPreRunE: func(*cobra.Command, []string) error {
+			switch r.output {
+			case "table", "json", "yaml":
+				return nil
+			}
+			return usagef("unknown output %q: use table, json or yaml", r.output)
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
@@ -108,9 +117,20 @@ func fixed(values ...string) func(*cobra.Command, []string, string) ([]string, c
 	}
 }
 
-// group builds a resource command whose actions are its subcommands.
+// groupAnnotation marks a command built by group, for its usage line.
+const groupAnnotation = "gowec/group"
+
+// group builds a resource command whose actions are its subcommands. It has a
+// body because cobra checks Args only on a command that can run: without one
+// an unknown action prints the help and exits 0.
 func group(use, short string, aliases []string, children ...*cobra.Command) *cobra.Command {
-	cmd := &cobra.Command{Use: use, Short: short, Aliases: aliases, Args: cobra.NoArgs}
+	cmd := &cobra.Command{
+		Use: use, Short: short, Aliases: aliases, Args: cobra.NoArgs,
+		Annotations: map[string]string{groupAnnotation: "true"},
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+	}
 	cmd.AddCommand(children...)
 	return cmd
 }
