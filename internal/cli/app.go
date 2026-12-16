@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -118,6 +119,10 @@ func (r *run) show(v any, ids []string, table func() string) error {
 			r.println(id)
 		}
 		return nil
+	}
+	// A list with nothing in it is [], not null, for jq and scripts.
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.IsNil() {
+		v = reflect.MakeSlice(rv.Type(), 0, 0).Interface()
 	}
 	switch r.output {
 	case "json":
