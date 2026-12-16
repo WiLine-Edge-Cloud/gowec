@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 
@@ -18,15 +19,26 @@ const listenerHelp = `A listener is PUBLIC:PRIVATE, then optional key=value sett
   80:8080
   443:8443,algorithm=leastconn,sticky=source
   25:25,protocol=tcp-proxy
+  443:8080,protocol=https,cert=web-cert,allow=203.0.113.0/24|198.51.100.7
 algorithm: roundrobin (default), leastconn or source
 sticky:    none (default), source, or cookie (only on public port 80,
            which is always HTTP)
-protocol:  tcp (default), or tcp-proxy to send the PROXY protocol header`
+protocol:  tcp (default), tcp-proxy to send the PROXY protocol header, or
+           https (TLS ends on the balancer; needs cert=, where the region has it)
+cert:      a certificate's name or id (see gowec lb certs)
+allow:     who can connect: IPv4 addresses or ranges joined by |, up to 20
+           (default: anyone)`
 
 func lbCmd(r *run) *cobra.Command {
 	return group("lb", "Load balancers: one public address spread over a subnet's machines",
 		[]string{"lbs", "load-balancer", "load-balancers"},
-		lbListCmd(r), lbGetCmd(r), lbCreateCmd(r), lbDeleteCmd(r), lbMachinesCmd(r), lbListenersCmd(r))
+		lbListCmd(r), lbGetCmd(r), lbCreateCmd(r), lbDeleteCmd(r), lbMachinesCmd(r), lbListenersCmd(r),
+		lbCertsCmd(r))
+}
+
+func lbCertsCmd(r *run) *cobra.Command {
+	return group("certs", "Certificates for https listeners", []string{"cert", "certificates", "certificate"},
+		lbCertListCmd(r), lbCertUploadCmd(r), lbCertDeleteCmd(r))
 }
 
 func lbMachinesCmd(r *run) *cobra.Command {
@@ -81,11 +93,27 @@ func parseListener(s string) (wec.ListenerSpec, error) {
 			spec.Sticky = value
 		case key == "protocol":
 			spec.Protocol = value
+		case key == "cert":
+			spec.CertificateID = value // a name until resolveCerts
+		case key == "allow":
+			spec.AllowedSources = strings.Split(value, "|")
 		default:
-			return spec, usagef("listener %q: unknown setting %q (algorithm, sticky or protocol)", s, key)
+			return spec, usagef("listener %q: unknown setting %q (algorithm, sticky, protocol, cert or allow)", s, key)
 		}
 	}
 	return spec, nil
+}
+
+// resolveCert turns a certificate name into its id.
+func resolveCert(ctx context.Context, c *wec.Client, ref string) (string, error) {
+	if ref == "" {
+		return "", nil
+	}
+	cert, err := c.FindCertificate(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	return cert.ID, nil
 }
 
 // machineIDs turns VM names or ids into ids.
@@ -114,6 +142,20 @@ func findListener(lb *wec.LoadBalancer, ref string) (*wec.LoadBalancerListener, 
 
 func listenerText(l wec.LoadBalancerListener) string {
 	return fmt.Sprintf("%d → %d", l.PublicPort, l.PrivatePort)
+}
+
+func sourcesText(l wec.LoadBalancerListener) string {
+	if len(l.AllowedSources) == 0 {
+		return "anyone"
+	}
+	return strings.Join(l.AllowedSources, "\n")
+}
+
+func protocolText(l wec.LoadBalancerListener) string {
+	if l.Certificate == nil {
+		return l.Protocol
+	}
+	return l.Protocol + "\n" + ui.Dim.Render(dash(l.Certificate.Name))
 }
 
 func lbState(s string) string {
@@ -208,9 +250,10 @@ func lbTable(lb *wec.LoadBalancer) string {
 	})
 	listeners := make([][]string, len(lb.Listeners))
 	for i, l := range lb.Listeners {
-		listeners[i] = []string{listenerText(l), l.Protocol, dash(l.Algorithm), dash(l.Sticky), ui.Dim.Render(l.ID)}
+		listeners[i] = []string{listenerText(l), protocolText(l), dash(l.Algorithm), dash(l.Sticky),
+			sourcesText(l), ui.Dim.Render(l.ID)}
 	}
-	out += "\n" + ui.RowTable([]string{"LISTENER", "PROTOCOL", "ALGORITHM", "STICKY", "ID"}, listeners)
+	out += "\n" + ui.RowTable([]string{"LISTENER", "PROTOCOL", "ALGORITHM", "STICKY", "SOURCES", "ID"}, listeners)
 	if len(lb.Machines) == 0 {
 		return out + "\n" + ui.Dim.Render("No machines behind it yet: gowec lb machines add "+lb.Name+" --vpc <vpc> --vm <vm>") + "\n"
 	}
@@ -250,6 +293,11 @@ func lbCreateCmd(r *run) *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
+			for i := range body.Listeners {
+				if body.Listeners[i].CertificateID, err = resolveCert(ctx, c, body.Listeners[i].CertificateID); err != nil {
+					return err
+				}
+			}
 			v, err := c.FindVPC(ctx, vpc)
 			if err != nil {
 				return err
@@ -450,6 +498,9 @@ func lbListenerAddCmd(r *run) *cobra.Command {
 				return err
 			}
 			ctx := cmd.Context()
+			if spec.CertificateID, err = resolveCert(ctx, c, spec.CertificateID); err != nil {
+				return err
+			}
 			v, lb, err := lbTarget(ctx, c, vpc, args[0])
 			if err != nil {
 				return err
@@ -467,24 +518,38 @@ func lbListenerAddCmd(r *run) *cobra.Command {
 }
 
 func lbListenerUpdateCmd(r *run) *cobra.Command {
-	var vpc string
+	var vpc, cert string
+	var allow []string
 	var changes wec.ListenerChanges
 	cmd := &cobra.Command{
-		Use:   "update <lb> <port|id> --vpc <vpc> [--algorithm <a>] [--sticky <s>]",
-		Short: "Change a listener's algorithm or stickiness (ports can't change)",
+		Use:   "update <lb> <port|id> --vpc <vpc> [--algorithm <a>] [--sticky <s>] [--allow <cidr>…] [--cert <cert>]",
+		Short: "Change a listener's algorithm, stickiness, sources or certificate (ports can't change)",
 		Long: "Change how a listener spreads connections. Its ports can't change: remove it and\n" +
 			"add another.\n\nalgorithm: roundrobin, leastconn or source\n" +
-			"sticky:    none, source, or cookie (only on public port 80)",
+			"sticky:    none, source, or cookie (only on public port 80)\n" +
+			"allow:     who can connect, repeated; --allow anyone opens it again. Where the\n" +
+			"           region can't change it in place, remove the listener and add it again\n" +
+			"cert:      swap an https listener's certificate (name or id)",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if changes.Algorithm == "" && changes.Sticky == "" {
-				return usagef("pass --algorithm, --sticky or both")
+			if cmd.Flags().Changed("allow") {
+				sources := []string{}
+				if !(len(allow) == 1 && allow[0] == "anyone") {
+					sources = allow
+				}
+				changes.AllowedSources = &sources
+			}
+			if changes.Empty() && cert == "" {
+				return usagef("pass at least one of --algorithm, --sticky, --allow or --cert")
 			}
 			c, err := r.client()
 			if err != nil {
 				return err
 			}
 			ctx := cmd.Context()
+			if changes.CertificateID, err = resolveCert(ctx, c, cert); err != nil {
+				return err
+			}
 			v, lb, err := lbTarget(ctx, c, vpc, args[0])
 			if err != nil {
 				return err
@@ -504,6 +569,8 @@ func lbListenerUpdateCmd(r *run) *cobra.Command {
 	addVPCFlag(r, cmd, &vpc)
 	cmd.Flags().StringVar(&changes.Algorithm, "algorithm", "", "roundrobin, leastconn or source")
 	cmd.Flags().StringVar(&changes.Sticky, "sticky", "", "none, source or cookie")
+	cmd.Flags().StringArrayVar(&allow, "allow", nil, "an IPv4 address or range that may connect; repeat; anyone to open it")
+	cmd.Flags().StringVar(&cert, "cert", "", "the certificate for an https listener (name or id)")
 	_ = cmd.RegisterFlagCompletionFunc("algorithm", fixed("roundrobin", "leastconn", "source"))
 	_ = cmd.RegisterFlagCompletionFunc("sticky", fixed("none", "source", "cookie"))
 	return cmd
@@ -544,4 +611,111 @@ func lbListenerRemoveCmd(r *run) *cobra.Command {
 	}
 	addVPCFlag(r, cmd, &vpc)
 	return cmd
+}
+
+func lbCertListCmd(r *run) *cobra.Command {
+	return &cobra.Command{
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List your certificates for https listeners",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := r.client()
+			if err != nil {
+				return err
+			}
+			certs, err := c.ListCertificates(cmd.Context())
+			if err != nil {
+				return err
+			}
+			ids := make([]string, len(certs))
+			for i, cert := range certs {
+				ids[i] = cert.ID
+			}
+			return r.show(certs, ids, func() string {
+				if len(certs) == 0 {
+					return ui.Dim.Render("No certificates yet: gowec lb certs upload <name> --cert cert.pem --key key.pem") + "\n"
+				}
+				rows := make([][]string, len(certs))
+				for i, cert := range certs {
+					used := make([]string, len(cert.UsedBy))
+					for j, u := range cert.UsedBy {
+						used[j] = fmt.Sprintf("%s :%d", dash(u.LoadBalancerName), u.PublicPort)
+					}
+					rows[i] = []string{ui.Bold.Render(dash(cert.Name)), dash(cert.Subject), dash(cert.Expires),
+						dash(strings.Join(used, "\n")), ui.Dim.Render(cert.ID)}
+				}
+				return ui.RowTable([]string{"NAME", "SUBJECT", "EXPIRES", "USED BY", "ID"}, rows)
+			})
+		},
+	}
+}
+
+func lbCertUploadCmd(r *run) *cobra.Command {
+	var certFile, keyFile, chainFile string
+	cmd := &cobra.Command{
+		Use:     "upload <name> --cert <file> --key <file> [--chain <file>]",
+		Short:   "Upload a certificate for https listeners (PEM; the key without a passphrase)",
+		Example: "  gowec lb certs upload web-cert --cert fullchain.pem --key privkey.pem",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			body := wec.UploadCertificate{Name: args[0]}
+			for _, f := range []struct {
+				path string
+				into *string
+			}{{certFile, &body.Certificate}, {keyFile, &body.PrivateKey}, {chainFile, &body.Chain}} {
+				if f.path == "" {
+					continue
+				}
+				data, err := os.ReadFile(f.path)
+				if err != nil {
+					return usagef("%v", err)
+				}
+				*f.into = string(data)
+			}
+			c, err := r.client()
+			if err != nil {
+				return err
+			}
+			cert, err := c.UploadCertificate(cmd.Context(), body)
+			if err != nil {
+				return err
+			}
+			return r.show(cert, []string{cert.ID}, func() string {
+				return ui.Success("Uploaded "+cert.Name+" ("+dash(cert.Subject)+", expires "+dash(cert.Expires)+")") + "\n"
+			})
+		},
+	}
+	cmd.Flags().StringVar(&certFile, "cert", "", "the certificate, a PEM file")
+	cmd.Flags().StringVar(&keyFile, "key", "", "its private key, a PEM file without a passphrase")
+	cmd.Flags().StringVar(&chainFile, "chain", "", "intermediate certificates, a PEM file")
+	_ = cmd.MarkFlagRequired("cert")
+	_ = cmd.MarkFlagRequired("key")
+	return cmd
+}
+
+func lbCertDeleteCmd(r *run) *cobra.Command {
+	return &cobra.Command{
+		Use:     "delete <cert>",
+		Aliases: []string{"rm", "remove"},
+		Short:   "Delete a certificate no listener uses",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := r.client()
+			if err != nil {
+				return err
+			}
+			cert, err := c.FindCertificate(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if err := r.confirm("Delete certificate "+cert.Name+"?", "deleting a certificate"); err != nil {
+				return err
+			}
+			if err := c.DeleteCertificate(cmd.Context(), cert.ID); err != nil {
+				return err
+			}
+			return r.show(cert, []string{cert.ID}, func() string { return ui.Success("Deleted "+cert.Name) + "\n" })
+		},
+	}
 }

@@ -18,6 +18,21 @@ type LoadBalancer struct {
 	Subnet    LoadBalancerSubnet     `json:"subnet"`
 	Listeners []LoadBalancerListener `json:"listeners"`
 	Machines  []LoadBalancerMachine  `json:"machines"`
+	Supports  LoadBalancerSupports   `json:"supports"`
+}
+
+// LoadBalancerSupports says what the balancer's region can do: https
+// listeners, and changing allowed sources in place.
+type LoadBalancerSupports struct {
+	HTTPS       bool `json:"https"`
+	EditSources bool `json:"edit_sources"`
+}
+
+// CertificateRef is the certificate an https listener holds.
+type CertificateRef struct {
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Expires string `json:"expires,omitempty"`
 }
 
 // LoadBalancerSubnet is the subnet a balancer's machines are on.
@@ -28,16 +43,19 @@ type LoadBalancerSubnet struct {
 }
 
 // LoadBalancerListener passes one public port to one port on every machine.
-// Protocol is tcp or tcp-proxy; Algorithm roundrobin, leastconn or source;
-// Sticky none, source or cookie (set only when one balancer is read).
+// Protocol is tcp, tcp-proxy or https; Algorithm roundrobin, leastconn or
+// source; Sticky none, source or cookie. AllowedSources empty = anyone.
+// Sticky and Certificate are set only when one balancer is read.
 type LoadBalancerListener struct {
-	ID          string `json:"id"`
-	PublicPort  int    `json:"public_port"`
-	PrivatePort int    `json:"private_port"`
-	Protocol    string `json:"protocol"`
-	Algorithm   string `json:"algorithm,omitempty"`
-	Sticky      string `json:"sticky,omitempty"`
-	State       string `json:"state,omitempty"`
+	ID             string          `json:"id"`
+	PublicPort     int             `json:"public_port"`
+	PrivatePort    int             `json:"private_port"`
+	Protocol       string          `json:"protocol"`
+	Algorithm      string          `json:"algorithm,omitempty"`
+	Sticky         string          `json:"sticky,omitempty"`
+	AllowedSources []string        `json:"allowed_sources,omitempty"`
+	Certificate    *CertificateRef `json:"certificate,omitempty"`
+	State          string          `json:"state,omitempty"`
 }
 
 // LoadBalancerMachine is a machine behind a balancer. State is the
@@ -50,13 +68,16 @@ type LoadBalancerMachine struct {
 }
 
 // ListenerSpec is a listener to create. Sticky "cookie" needs public port 80,
-// which the VPC router always serves as HTTP.
+// which the VPC router always serves as HTTP. Protocol "https" needs
+// CertificateID. AllowedSources are IPv4 addresses or ranges (up to 20).
 type ListenerSpec struct {
-	PublicPort  int    `json:"public_port"`
-	PrivatePort int    `json:"private_port"`
-	Protocol    string `json:"protocol,omitempty"`
-	Algorithm   string `json:"algorithm,omitempty"`
-	Sticky      string `json:"sticky,omitempty"`
+	PublicPort     int      `json:"public_port"`
+	PrivatePort    int      `json:"private_port"`
+	Protocol       string   `json:"protocol,omitempty"`
+	Algorithm      string   `json:"algorithm,omitempty"`
+	Sticky         string   `json:"sticky,omitempty"`
+	AllowedSources []string `json:"allowed_sources,omitempty"`
+	CertificateID  string   `json:"certificate_id,omitempty"`
 }
 
 // CreateLoadBalancer is the body of POST /vpcs/{id}/load-balancers.
@@ -69,9 +90,17 @@ type CreateLoadBalancer struct {
 
 // ListenerChanges is the body of PATCH …/listeners/{id}: empty fields are
 // kept. Ports can't change; delete the listener and add another.
+// AllowedSources replaces the list when not nil (empty = anyone).
 type ListenerChanges struct {
-	Algorithm string `json:"algorithm,omitempty"`
-	Sticky    string `json:"sticky,omitempty"`
+	Algorithm      string    `json:"algorithm,omitempty"`
+	Sticky         string    `json:"sticky,omitempty"`
+	AllowedSources *[]string `json:"allowed_sources,omitempty"`
+	CertificateID  string    `json:"certificate_id,omitempty"`
+}
+
+// Empty reports whether nothing would change.
+func (c ListenerChanges) Empty() bool {
+	return c.Algorithm == "" && c.Sticky == "" && c.AllowedSources == nil && c.CertificateID == ""
 }
 
 // LoadBalancerAccepted answers a create: the new balancer's ID and the
@@ -155,7 +184,8 @@ func (c *Client) AddListener(ctx context.Context, vpcID, lbID string, spec Liste
 	return c.lbChange(ctx, http.MethodPost, lbPath(vpcID, lbID)+"/listeners", spec, idemKey)
 }
 
-// UpdateListener changes a listener's (id) algorithm or stickiness.
+// UpdateListener changes a listener's (id) algorithm, stickiness, allowed
+// sources or certificate.
 func (c *Client) UpdateListener(ctx context.Context, vpcID, lbID, listenerID string, changes ListenerChanges) (*Operation, error) {
 	return c.lbChange(ctx, http.MethodPatch, lbPath(vpcID, lbID)+"/listeners/"+PathEscape(listenerID), changes, "")
 }
@@ -175,4 +205,56 @@ func (c *Client) lbChange(ctx context.Context, method, path string, body any, id
 		opts = &RequestOptions{IdempotencyKey: idemKey}
 	}
 	return &op, c.Do(ctx, method, path, body, &op, opts)
+}
+
+// Certificate is one the account uploaded for https listeners. UsedBy lists
+// the listeners holding it; one in use can't be deleted.
+type Certificate struct {
+	ID      string           `json:"id"`
+	Name    string           `json:"name,omitempty"`
+	Subject string           `json:"subject,omitempty"`
+	Expires string           `json:"expires,omitempty"`
+	UsedBy  []CertificateUse `json:"used_by,omitempty"`
+}
+
+// CertificateUse is one listener holding a certificate.
+type CertificateUse struct {
+	LoadBalancerID   string `json:"load_balancer_id,omitempty"`
+	LoadBalancerName string `json:"load_balancer_name,omitempty"`
+	ListenerID       string `json:"listener_id,omitempty"`
+	PublicPort       int    `json:"public_port,omitempty"`
+}
+
+// UploadCertificate is the body of POST /certificates: PEM text, the private
+// key without a passphrase.
+type UploadCertificate struct {
+	Name        string `json:"name"`
+	Certificate string `json:"certificate"`
+	PrivateKey  string `json:"private_key"`
+	Chain       string `json:"chain,omitempty"`
+}
+
+// ListCertificates returns the account's certificates.
+func (c *Client) ListCertificates(ctx context.Context) ([]Certificate, error) {
+	return listAll[Certificate](ctx, c, "/certificates", ListOptions{})
+}
+
+// FindCertificate reads a certificate by name or id.
+func (c *Client) FindCertificate(ctx context.Context, ref string) (*Certificate, error) {
+	all, err := c.ListCertificates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return findRef(all, ref, "certificate", func(cert Certificate) (string, string) { return cert.ID, cert.Name })
+}
+
+// UploadCertificate uploads a certificate.
+func (c *Client) UploadCertificate(ctx context.Context, body UploadCertificate) (*Certificate, error) {
+	var out Certificate
+	return &out, c.Do(ctx, http.MethodPost, "/certificates", body, &out, nil)
+}
+
+// DeleteCertificate deletes a certificate (id) no listener uses.
+func (c *Client) DeleteCertificate(ctx context.Context, id string) error {
+	return c.Do(ctx, http.MethodDelete, "/certificates/"+PathEscape(id), nil, nil, nil)
 }
