@@ -107,7 +107,7 @@ func usageLine(cmd *cobra.Command) string {
 	if !cmd.HasParent() {
 		return ui.Accent.Render("gowec") + " <resource> <action> [target] [flags]"
 	}
-	if cmd.HasAvailableSubCommands() && !cmd.Runnable() {
+	if _, ok := cmd.Annotations[groupAnnotation]; ok {
 		return ui.Accent.Render(cmd.CommandPath()) + " <action> [flags]"
 	}
 	use := cmd.UseLine()
