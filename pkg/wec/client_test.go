@@ -2,6 +2,7 @@ package wec
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -79,5 +80,22 @@ func TestQuoteTotalAddsTheChosenAddons(t *testing.T) {
 		if got := term.Total(c.backups, c.address); math.Abs(got-c.want) > 1e-9 {
 			t.Errorf("Total(%v, %v) = %v, want %v", c.backups, c.address, got, c.want)
 		}
+	}
+}
+
+// Scripts read lists with jq, so a list with nothing in it has to encode as
+// [] and not null.
+func TestAnEmptyListIsNotNil(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"items":[],"page":1,"per_page":200,"total":0}`))
+	}))
+	defer srv.Close()
+
+	vols, err := testClient(srv.URL).ListVolumes(context.Background(), ListOptions{})
+	if err != nil || vols == nil || len(vols) != 0 {
+		t.Fatalf("volumes = %#v, %v", vols, err)
+	}
+	if out, _ := json.Marshal(vols); string(out) != "[]" {
+		t.Fatalf("JSON = %s", out)
 	}
 }

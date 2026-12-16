@@ -39,7 +39,7 @@ func (o ListOptions) query() url.Values {
 func listAll[T any](ctx context.Context, c *Client, path string, opts ListOptions) ([]T, error) {
 	q := opts.query()
 	q.Set("per_page", "200")
-	var all []T
+	all := []T{}
 	for page := 1; ; page++ {
 		q.Set("page", strconv.Itoa(page))
 		var p Page[T]
