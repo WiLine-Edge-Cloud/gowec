@@ -2,6 +2,8 @@
 #   lint       gofmt, go mod tidy, go vet and staticcheck
 #   test       the tests with the race detector on Linux, macOS and Windows;
 #              coverage goes to the run's summary
+#   integration  the gowec binary against a fake API, one test per issue it
+#              fixed (test/integration), on Linux (with a terminal) and macOS
 #   vulncheck  known vulnerabilities in the code paths gowec uses
 #   build      every release platform builds, the release config is valid,
 #              and install.sh passes shellcheck
@@ -38,9 +40,9 @@ jobs:
         run: |
           go mod tidy
           git diff --exit-code go.mod go.sum || { echo "::error::Run go mod tidy and commit go.mod and go.sum"; exit 1; }
-      - run: go vet ./...
+      - run: go vet -tags integration,smoke ./...
       - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags integration,smoke ./...
 
   test:
     strategy:
@@ -71,6 +73,33 @@ jobs:
             go tool cover -func=coverage.out
             echo '```'
             echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Issue tests
+        run: go test -tags integration -count=1 -v ./test/integration/
+      - name: What open issues still ask (informational)
+        if: matrix.os == 'ubuntu-latest'
+        continue-on-error: true
+        run: |
+          {
+            echo "### Open issue checks"
+            echo
+            echo "These fail until the issues are fixed; they don't fail the run."
+            echo
+            echo '```'
+            GOWEC_OPEN_ISSUES=1 go test -tags integration -count=1 -v ./test/integration/ | grep -E '^--- (FAIL|PASS)' || true
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
   vulncheck:

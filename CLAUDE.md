@@ -22,7 +22,10 @@ There is no Viper and no code generation.
 | Command | What it does |
 |---|---|
 | `make build` | Builds `bin/gowec`. The version comes from `git describe` and is set with `-X main.version`. |
-| `make test` | Runs `go test ./...`. Only `pkg/wec` has tests. |
+| `make test` | Runs `go test ./...`: the unit tests in `pkg/wec` and `internal/cli`. |
+| `make test-integration` | The built binary against a fake API (`test/integration`, build tag `integration`): one test per fixed GitHub issue. `GOWEC_BIN=<path>` tests another binary. |
+| `make test-open-issues` | The same, plus the checks for what open issues still ask (`openIssue(t, …)`); they fail until fixed. |
+| `make smoke` | Read-only commands against a real API (`test/smoke`, build tag `smoke`), with `GOWEC_SMOKE_CONTEXT=<saved context>`. |
 | `make vet` | Runs `go vet ./...`. |
 | `make lint` | What CI's `lint` job checks: `gofmt`, `go mod tidy`, `go vet` and `staticcheck`. |
 | `make dist` | A GoReleaser snapshot build of every platform into `dist/`; publishes nothing. |
@@ -74,7 +77,8 @@ There is no Viper and no code generation.
 
 ## Testing
 
-- **Go tests:** keep them few, and only for money logic. `pkg/wec/client_test.go` covers idempotent retries, error parsing and the quote total. Prices come from the API's quotes (`/plans/quote`, `/plans/{id}/upgrade/quote`, `/addresses/quote`, `/machines/{id}/backup-offering/quote`, …); don't re-implement price rules in the client.
+- **Go tests:** keep unit tests few, and only for money logic. `pkg/wec/client_test.go` covers idempotent retries, error parsing and the quote total. Prices come from the API's quotes (`/plans/quote`, `/plans/{id}/upgrade/quote`, `/addresses/quote`, `/machines/{id}/backup-offering/quote`, …); don't re-implement price rules in the client.
+- **Issue tests:** a fixed GitHub issue gets a `TestIssue<N>_…` in `test/integration`, written from the issue's report: it runs the binary against the fake API there and must fail on a build without the fix (check with `GOWEC_BIN`). What an open issue still asks is checked behind `openIssue(t, …)`. The harness sends every non-local host to a dead proxy; keep it so.
 - **Schedules:** CloudStack stores them minutes first (`MM:HH`). The CLI takes `--at HH:MM` / `--day` and converts (`storageWhen` in `snapshot.go`).
 - **Retries:** the SDK retries a 5xx only when it may pass (503, 504, or a non-API error page). Retrying the API's own 500/502 just repeats the failure in the request log.
 - **Manual checks:**

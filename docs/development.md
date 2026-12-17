@@ -20,6 +20,8 @@ make build    # bin/gowec
 make test     # go test ./...
 make vet
 make lint     # gofmt, go mod tidy and staticcheck, as CI runs them
+make test-integration   # the binary against a fake API, one test per fixed issue
+make smoke    # read-only commands against a real API (GOWEC_SMOKE_CONTEXT=<context>)
 make dist     # a release build of every platform in dist/ (needs goreleaser); uploads nothing
 ```
 
@@ -35,7 +37,31 @@ make dist     # a release build of every platform in dist/ (needs goreleaser); u
 3. Follow the rules in [Spending and deleting](spending.md) for anything that charges or destroys.
 4. Try it on a test account before anything that charges.
 
-**Tests are kept small.** Only the money logic has unit tests: idempotent retries, the error shape, quote totals. Prices themselves come from the API's quotes. Check everything else in the running app. `--api-url` points a context at another API host, such as a local server:
+gowec uses only the public API. A feature that needs something the API doesn't offer starts with a new API endpoint.
+
+## Tests
+
+There are three levels. None of them spends money or changes a real account.
+
+| Level | Command | What it checks |
+|---|---|---|
+| Unit | `make test` | The money logic in the SDK (idempotent retries, the error shape, quote totals) and a few command rules. Prices themselves come from the API's quotes. |
+| Integration | `make test-integration` | The built `gowec` binary against a fake API (`test/integration`): one test per GitHub issue gowec fixed, written from the issue's own report. On Linux some run on a pseudo-terminal, to see the questions gowec asks. |
+| Smoke | `GOWEC_SMOKE_CONTEXT=<context> make smoke` | Read-only commands against a real API through one of your saved contexts: every list in table, JSON and YAML, a get of each kind by id and name, and refusals. |
+
+**Integration tests against another binary.** `GOWEC_BIN` points the integration tests at any build, such as a release. Against an older release, the tests for the issues it still has fail:
+
+```bash
+GOWEC_BIN=~/Downloads/gowec-v0.4.2/gowec make test-integration
+```
+
+The fake API never lets gowec reach a real host: every other host goes to a dead proxy.
+
+**Open issues.** A check for something an open issue still asks is skipped, so the suite stays green while the issue is tracked. `make test-open-issues` runs those checks too, and they fail until the issue is fixed. CI lists them in its summary.
+
+**Adding an issue test.** Put it in `test/integration`, named `TestIssue<N>_…`. Start the fake API with `newAPI(t)`, register only the routes the command calls with `a.on(...)`, and check the exit code, the output and the calls made (`a.called`, `a.writes`). A route nobody registered answers 404, and `a.unrouted()` lists those calls.
+
+**By hand.** `--api-url` points a context at another API host, such as a local server:
 
 ```bash
 gowec auth login --context dev --api-url http://localhost:5050
@@ -43,7 +69,6 @@ gowec auth login --context dev --api-url http://localhost:5050
 
 Paid commands spend real wallet money, so run them deliberately.
 
-gowec uses only the public API. A feature that needs something the API doesn't offer starts with a new API endpoint.
 
 ## Continuous integration
 
@@ -53,6 +78,7 @@ Every push to `main` and every pull request runs `.github/workflows/ci.yml`. A p
 |---|---|
 | `lint` | `gofmt`, `go mod tidy`, `go vet` and `staticcheck`. `make lint` runs the same locally. |
 | `test` | `go test -race` on Linux, macOS and Windows. The Linux run puts the coverage in the run's summary. |
+| `integration` | `make test-integration` on Linux and macOS. The Linux run lists the open-issue checks in the run's summary, without failing on them. |
 | `vulncheck` | `govulncheck`: known vulnerabilities in the code gowec calls, including the Go standard library. |
 | `build` | Every release platform builds, the GoReleaser config is valid, and `install.sh` passes `shellcheck`. |
 
