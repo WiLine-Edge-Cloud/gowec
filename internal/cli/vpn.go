@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -247,9 +248,12 @@ const undoTimeout = 3 * time.Minute
 
 // undoConnect takes back what a vpn connect that can't finish made, newest
 // first: the API removes neither a VPN nor an office with a connection. Nil is
-// what it didn't make. It runs even when Ctrl-C is what stopped the command.
+// what it didn't make. It runs even when Ctrl-C is what stopped the command; a
+// Ctrl-C while it runs stops it too, and it says what is left.
 func (r *run) undoConnect(ctx context.Context, c *wec.Client, v *wec.VPC, office, enabled, connected *wec.JobAccepted) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
+	ctx, stop := signal.NotifyContext(context.WithoutCancel(ctx), os.Interrupt)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, undoTimeout)
 	defer cancel()
 	remove := func(doing, left string, call func() (*wec.JobAccepted, error)) {
 		accepted, err := call()
@@ -262,12 +266,12 @@ func (r *run) undoConnect(ctx context.Context, c *wec.Client, v *wec.VPC, office
 	}
 	if connected != nil && connected.ResourceID != "" { // a failed connection stays, in Error
 		remove("Removing the failed connection",
-			"The failed connection is still there. Remove it with: gowec vpn disconnect "+shellArg(v.Name)+" "+connected.ResourceID,
+			"The failed connection is still there. Remove it with: gowec vpn disconnect "+v.ID+" "+connected.ResourceID,
 			func() (*wec.JobAccepted, error) { return c.DeleteVPNConnection(ctx, v.ID, connected.ResourceID) })
 	}
 	if wasMade(ctx, c, enabled) {
 		remove("Turning the VPN on "+v.Name+" off again",
-			v.Name+"'s VPN is still on. Turn it off with: gowec vpn disable "+shellArg(v.Name),
+			v.Name+"'s VPN is still on. Turn it off with: gowec vpn disable "+v.ID,
 			func() (*wec.JobAccepted, error) { return c.DisableVPN(ctx, v.ID) })
 	}
 	if wasMade(ctx, c, office) {
@@ -357,7 +361,7 @@ func vpnConnectCmd(r *run) *cobra.Command {
 				return err
 			}
 			connected = accepted
-			doing, done := "Connecting "+v.Name, v.Name+" is connected · check it with gowec vpn get "+v.Name
+			doing, done := "Connecting "+v.Name, v.Name+" is connected · check it with gowec vpn get "+v.ID
 			if r.detach || connected.JobID == "" {
 				return r.waitNet(ctx, c, connected, doing, done)
 			}
@@ -367,7 +371,7 @@ func vpnConnectCmd(r *run) *cobra.Command {
 				return err
 			}
 			if err != nil { // the wait stopped, not the job
-				fmt.Fprintln(r.app.Err, ui.Warn("The connection may still be on its way. Check it with: "+r.app.Refs("gowec vpn get "+shellArg(v.Name))))
+				fmt.Fprintln(r.app.Err, ui.Warn("The connection may still be on its way. Check it with: "+r.app.Refs("gowec vpn get "+v.ID)))
 				return err
 			}
 			return r.show(job, []string{job.ResourceID}, func() string { return ui.Success(done) + "\n" })
