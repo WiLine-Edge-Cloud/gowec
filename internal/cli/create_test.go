@@ -42,6 +42,11 @@ func TestCreateNeedsAYes(t *testing.T) {
 	if err := create("--disk 20"); !errors.As(err, &usage) || created != "" {
 		t.Errorf("without --yes: err = %v, sent %q", err, created)
 	}
+	for _, size := range []string{"0", "-5"} {
+		if err := create("--yes --disk " + size); !errors.As(err, &usage) || created != "" {
+			t.Errorf("%s GB: err = %v, sent %q", size, err, created)
+		}
+	}
 	if err := create("--disk 20 --yes"); err != nil || !strings.Contains(created, `"overridediskofferingid":"d-20"`) ||
 		strings.Contains(created, "rootdisksize") {
 		t.Errorf("20 GB: err = %v, sent %q", err, created)

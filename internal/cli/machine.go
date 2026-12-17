@@ -314,6 +314,9 @@ func machineCreateCmd(r *run) *cobra.Command {
 			"    --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if diskGB <= 0 {
+				return usagef("--disk must be a size in GB, more than 0")
+			}
 			c, err := r.client()
 			if err != nil {
 				return err
@@ -352,7 +355,7 @@ func machineCreateCmd(r *run) *cobra.Command {
 				body.SSHKeys = []string{key.Name}
 			}
 
-			if r.output == "table" && !r.quiet {
+			if !r.yes || (r.output == "table" && !r.quiet) { // whoever is asked sees the price
 				fmt.Fprint(r.app.Err, "\n"+ui.Pairs([][2]string{
 					{"VM", ui.Bold.Render(name)},
 					{"Size", size.Name},
