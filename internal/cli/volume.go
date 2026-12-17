@@ -226,13 +226,14 @@ func volumeCreateCmd(r *run) *cobra.Command {
 				if m == nil {
 					return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
 				}
-				ref := accepted.ResourceID // a name can be taken twice
-				if ref == "" {
-					ref = shellArg(name)
+				attach := func(id string) string { // by id: a name can be taken twice
+					if id == "" {
+						id = shellArg(name)
+					}
+					return r.app.Refs("gowec volume attach " + id + " --vm " + m.ID)
 				}
-				attach := r.app.Refs("gowec volume attach " + ref + " --vm " + m.ID)
 				if r.detach {
-					fmt.Fprintln(r.app.Err, ui.Warn("With --detach it isn't attached to "+m.Name+". Once it is ready: "+attach))
+					fmt.Fprintln(r.app.Err, ui.Warn("With --detach it isn't attached to "+m.Name+". Once it is ready: "+attach(accepted.ResourceID)))
 					return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
 				}
 				volume, err := r.followJob(ctx, c, accepted, "Creating "+name)
@@ -240,7 +241,7 @@ func volumeCreateCmd(r *run) *cobra.Command {
 					return err
 				}
 				if err := r.attachNew(ctx, c, volume.ResourceID, name, m); err != nil {
-					fmt.Fprintln(r.app.Err, ui.Warn(name+" was made, but it isn't attached to "+m.Name+". Attach it with: "+attach))
+					fmt.Fprintln(r.app.Err, ui.Warn(name+" was made, but it isn't attached to "+m.Name+". Attach it with: "+attach(volume.ResourceID)))
 					return err
 				}
 				return r.show(volume, []string{volume.ResourceID}, func() string {
