@@ -16,6 +16,8 @@ type Network struct {
 	ZoneName string `json:"zone_name,omitempty"`
 	VPCID    string `json:"vpc_id,omitempty"`
 	VPCName  string `json:"vpc_name,omitempty"`
+	ACLID    string `json:"acl_id,omitempty"`
+	ACLName  string `json:"acl_name,omitempty"`
 }
 
 // CreateNetwork is the body of POST /networks. Ids only.
@@ -90,6 +92,12 @@ func (c *Client) RenameNetwork(ctx context.Context, networkID, name string) (*Jo
 // RestartNetwork has a network's (id) router apply its settings again.
 func (c *Client) RestartNetwork(ctx context.Context, networkID string) (*JobAccepted, error) {
 	return c.machineAction(ctx, http.MethodPost, networkPath(networkID)+"/restart", nil, nil, "")
+}
+
+// SetNetworkACL puts a VPC tier (id) on another network ACL (id).
+func (c *Client) SetNetworkACL(ctx context.Context, networkID, aclID string) (*JobAccepted, error) {
+	return c.machineAction(ctx, http.MethodPut, networkPath(networkID)+"/network-acl", nil,
+		map[string]string{"acl_id": aclID}, "")
 }
 
 // DeleteNetwork deletes a network (id); no machine may be on it.

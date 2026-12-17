@@ -68,6 +68,16 @@ func (c *Client) FindNetworkACL(ctx context.Context, acl string) (*NetworkACL, e
 	return findRef(all, acl, "acl", func(a NetworkACL) (string, string) { return a.ID, a.Name })
 }
 
+// FindVPCNetworkACL reads one of the network ACLs a VPC's (id) networks can
+// use, by name or id. ACL names repeat across VPCs, so this looks in that VPC.
+func (c *Client) FindVPCNetworkACL(ctx context.Context, vpcID, acl string) (*NetworkACL, error) {
+	all, err := c.ListNetworkACLs(ctx, vpcID)
+	if err != nil {
+		return nil, err
+	}
+	return findRef(all, acl, "acl", func(a NetworkACL) (string, string) { return a.ID, a.Name })
+}
+
 // CreateNetworkACL creates a network ACL in a VPC (id). It needs an
 // idempotency key, so a retry can't make the ACL twice.
 func (c *Client) CreateNetworkACL(ctx context.Context, vpcID, name, description, idemKey string) (*JobAccepted, error) {

@@ -16,7 +16,7 @@ import (
 
 func networkCmd(r *run) *cobra.Command {
 	return group("network", "Networks (subnets)", []string{"networks", "net", "subnet", "subnets"},
-		networkListCmd(r), networkGetCmd(r), networkCreateCmd(r), networkRenameCmd(r),
+		networkListCmd(r), networkGetCmd(r), networkCreateCmd(r), networkRenameCmd(r), networkACLCmd(r),
 		networkRestartCmd(r), networkDeleteCmd(r), networkRulesCmd(r), networkOfferingCmd(r))
 }
 
@@ -153,6 +153,9 @@ func networkGetCmd(r *run) *cobra.Command {
 				{"VPC", dash(n.VPCName)},
 				{"Zone", zoneName(n.ZoneName)},
 			}
+			if n.ACLName != "" {
+				pairs = append(pairs, [2]string{"ACL", n.ACLName})
+			}
 			// The machines on it, from their interfaces; fail-open.
 			if machines, err := c.ListMachines(cmd.Context(), wec.ListOptions{}); err == nil {
 				for _, m := range machines {
@@ -282,6 +285,51 @@ func networkRenameCmd(r *run) *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "the new name")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
+}
+
+func networkACLCmd(r *run) *cobra.Command {
+	return &cobra.Command{
+		Use:     "acl <network> <acl>",
+		Short:   "Change the network ACL a VPC's network uses",
+		Example: "  gowec network acl web web-acl",
+		Args:    cobra.ExactArgs(2),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, typed string) ([]string, cobra.ShellCompDirective) {
+			if len(args) == 1 {
+				return r.app.cachedNames(r, "acl", listACLNames), cobra.ShellCompDirectiveNoFileComp
+			}
+			return networkArg(r)(cmd, args, typed)
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := r.client()
+			if err != nil {
+				return err
+			}
+			n, err := c.FindNetwork(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if n.VPCID == "" {
+				return usagef("%s isn't in a VPC; only a VPC's networks use a network ACL", n.Name)
+			}
+			acl, err := c.FindVPCNetworkACL(cmd.Context(), n.VPCID, args[1])
+			if err != nil {
+				return err
+			}
+			now := "the one it uses now"
+			if n.ACLName != "" {
+				now = n.ACLName
+			}
+			if err := r.confirm(fmt.Sprintf("Put %s (%s) on %s instead of %s? Traffic the new rules don't allow stops.",
+				n.Name, dash(n.CIDR), acl.Name, now), "changing the ACL can cut traffic"); err != nil {
+				return err
+			}
+			accepted, err := c.SetNetworkACL(cmd.Context(), n.ID, acl.ID)
+			if err != nil {
+				return err
+			}
+			return r.waitNet(cmd.Context(), c, accepted, "Changing the ACL of "+n.Name, n.Name+" now uses "+acl.Name)
+		},
+	}
 }
 
 func networkRestartCmd(r *run) *cobra.Command {
