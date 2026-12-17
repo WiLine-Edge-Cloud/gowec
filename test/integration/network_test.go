@@ -132,7 +132,6 @@ func TestIssue22_NetworkGetShowsACL(t *testing.T) {
 // #17: attaching an address in a VPC sends the VM's network, even when the VM
 // is on a single one. The API answers 404 without it.
 func TestIssue17_AttachSendsTheVMsNetwork(t *testing.T) {
-	openIssue(t, "#17: address attach leaves the network out for a VM on a single network")
 	a := newAPI(t)
 	vm := map[string]any{"id": vmID, "name": "my-vm", "state": "Running",
 		"addresses": []any{map[string]any{"network_id": netID, "network_name": "my-network", "ip_address": "10.1.1.5"}}}
