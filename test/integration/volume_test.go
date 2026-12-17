@@ -75,7 +75,7 @@ func TestIssue10_AttachBackAsBootDisk(t *testing.T) {
 // #10: deleting an attached volume says so before anything is sent, instead
 // of confirming and then failing with "A value in this request isn't valid".
 func TestIssue10_DeleteAttachedVolumeIsRefusedFirst(t *testing.T) {
-	openIssue(t, "#10: volume delete doesn't read the volume first, so an attached one fails after the question")
+	openIssue(t, "#42 (from #10): volume delete doesn't read the volume first, so an attached one fails after the question")
 	a := volumes(t)
 	a.on("DELETE", "/volumes/{id}", fail(http.StatusUnprocessableEntity, "invalid", "A value in this request isn't valid"))
 	r := gowec(t, a, "volume", "delete", "data-1", "--yes")
@@ -91,7 +91,7 @@ func TestIssue10_DeleteAttachedVolumeIsRefusedFirst(t *testing.T) {
 // #10: deleting a volume id that doesn't exist fails, instead of printing
 // "is deleted" and exiting 0.
 func TestIssue10_DeleteUnknownVolumeIDFails(t *testing.T) {
-	openIssue(t, "#10: volume delete of an id that doesn't exist still prints \"is deleted\" and exits 0")
+	openIssue(t, "#42 (from #10): volume delete of an id that doesn't exist still prints \"is deleted\" and exits 0")
 	a := volumes(t)
 	a.on("DELETE", "/volumes/{id}", status(http.StatusOK, map[string]any{"status": "deleted"}))
 	const missing = "22222222-2222-4222-8222-999999999999"
@@ -105,7 +105,7 @@ func TestIssue10_DeleteUnknownVolumeIDFails(t *testing.T) {
 // #10: a fixed-size offering is not grown with --size (volume create refuses
 // to size one too).
 func TestIssue10_ResizeFixedOfferingWithSizeIsRefused(t *testing.T) {
-	openIssue(t, "#10: volume resize --size still grows a fixed-size offering")
+	openIssue(t, "#42 (from #10): volume resize --size still grows a fixed-size offering")
 	a := volumes(t)
 	a.on("POST", "/volumes/{id}/resize", accepted(jobID, dataVolID))
 	r := gowec(t, a, "volume", "resize", "data-1", "--size", "100", "--yes")
