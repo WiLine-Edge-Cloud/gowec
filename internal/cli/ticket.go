@@ -35,23 +35,29 @@ func ticketCmd(r *run) *cobra.Command {
 		list, ticketGetCmd(r), ticketCreateCmd(r), ticketCommentCmd(r))
 }
 
-// ticketID reads a ticket id argument ("123" or "#123").
+// allTickets is a day before any ticket, to list them all.
+const allTickets = "2000-01-01"
+
 // ticketID reads a ticket argument: its number (as the list and emails show
-// it), or its id. A number is looked up among the recent tickets.
+// it), or else its id, with or without "#". Both are looked up among all the
+// account's tickets: an unknown number must not be taken for the id of another.
 func ticketID(cmd *cobra.Command, c *wec.Client, arg string) (int, error) {
 	arg = strings.TrimPrefix(arg, "#")
-	if tickets, err := c.ListTickets(cmd.Context(), ""); err == nil {
-		for _, t := range tickets {
-			if t.Number == arg {
-				return t.ID, nil
-			}
+	tickets, err := c.ListTickets(cmd.Context(), allTickets)
+	if err != nil {
+		return 0, err
+	}
+	for _, t := range tickets {
+		if t.Number == arg {
+			return t.ID, nil
 		}
 	}
-	id, err := strconv.Atoi(arg)
-	if err != nil {
-		return 0, usagef("%q isn't a ticket number or id: see gowec ticket list", arg)
+	for _, t := range tickets {
+		if strconv.Itoa(t.ID) == arg {
+			return t.ID, nil
+		}
 	}
-	return id, nil
+	return 0, fmt.Errorf("no ticket has the number or id %s: see gowec ticket list --since <day>", arg)
 }
 
 func ticketArg(r *run) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
