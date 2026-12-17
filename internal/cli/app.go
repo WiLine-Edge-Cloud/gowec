@@ -62,6 +62,17 @@ func (a *App) Refs(text string) string {
 	})
 }
 
+// shellArg quotes an argument of a suggested command when it needs it, so the
+// command can be pasted as it is.
+func shellArg(s string) string {
+	if plainArg.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+var plainArg = regexp.MustCompile(`^[\w./:@%+=,][\w./:@%+=,-]*$`)
+
 // HandleError is the console's HandleError: its hints name commands as they
 // are typed there.
 func (a *App) HandleError(err error) int {
@@ -212,13 +223,19 @@ func (r *run) followJob(ctx context.Context, c *wec.Client, accepted *wec.JobAcc
 		return nil, err
 	}
 	if job.Status == "failed" {
-		return nil, fmt.Errorf("%s failed: %s · job %s", doing, jobError(job), job.JobID)
+		return nil, &jobFailedError{fmt.Sprintf("%s failed: %s · job %s", doing, jobError(job), job.JobID)}
 	}
 	if job.ResourceID == "" {
 		job.ResourceID = accepted.ResourceID
 	}
 	return job, nil
 }
+
+// jobFailedError is a job that ended in failure, as opposed to one gowec
+// stopped waiting for.
+type jobFailedError struct{ text string }
+
+func (e *jobFailedError) Error() string { return e.text }
 
 // jobError says why a job failed, with the code to quote to support.
 func jobError(job *wec.Job) string {

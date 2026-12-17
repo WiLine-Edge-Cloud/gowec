@@ -226,9 +226,14 @@ func volumeCreateCmd(r *run) *cobra.Command {
 				if m == nil {
 					return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
 				}
-				attach := r.app.Refs("gowec volume attach " + name + " --vm " + m.Name)
+				attach := func(id string) string { // by id: a name can be taken twice
+					if id == "" {
+						id = shellArg(name)
+					}
+					return r.app.Refs("gowec volume attach " + id + " --vm " + m.ID)
+				}
 				if r.detach {
-					fmt.Fprintln(r.app.Err, ui.Warn("With --detach it isn't attached to "+m.Name+". Once it is ready: "+attach))
+					fmt.Fprintln(r.app.Err, ui.Warn("With --detach it isn't attached to "+m.Name+". Once it is ready: "+attach(accepted.ResourceID)))
 					return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
 				}
 				volume, err := r.followJob(ctx, c, accepted, "Creating "+name)
@@ -236,7 +241,7 @@ func volumeCreateCmd(r *run) *cobra.Command {
 					return err
 				}
 				if err := r.attachNew(ctx, c, volume.ResourceID, name, m); err != nil {
-					fmt.Fprintln(r.app.Err, ui.Warn(name+" was made, but it isn't attached to "+m.Name+". Attach it with: "+attach))
+					fmt.Fprintln(r.app.Err, ui.Warn(name+" was made, but it isn't attached to "+m.Name+". Attach it with: "+attach(volume.ResourceID)))
 					return err
 				}
 				return r.show(volume, []string{volume.ResourceID}, func() string {
@@ -276,7 +281,7 @@ func volumeCreateCmd(r *run) *cobra.Command {
 			}
 			r.app.ForgetNames()
 			id, _ := out["volume_id"].(string)
-			return r.show(out, []string{id}, func() string { return volumeBought(r, name, out, m) })
+			return r.show(out, []string{id}, func() string { return volumeBought(r, name, id, out, m) })
 		},
 	}
 	f := cmd.Flags()
@@ -330,7 +335,10 @@ func volumeSummary(name, zone string, gbs float64, m *wec.Machine, plan bool, te
 }
 
 // volumeBought says how a volume plan purchase came out.
-func volumeBought(r *run, name string, out map[string]any, m *wec.Machine) string {
+func volumeBought(r *run, name, id string, out map[string]any, m *wec.Machine) string {
+	if id == "" {
+		id = shellArg(name)
+	}
 	msg := "Bought " + name
 	if charged, ok := out["charged"].(float64); ok {
 		msg += " · " + money(charged, "") + " charged"
@@ -340,11 +348,11 @@ func volumeBought(r *run, name string, out map[string]any, m *wec.Machine) strin
 	attaching, _ := out["attaching"].(bool)
 	switch {
 	case out["finishing"] == true:
-		lines += ui.Warn(r.app.Refs("It is still being made; check it with gowec volume get "+name)) + "\n"
+		lines += ui.Warn(r.app.Refs("It is still being made; check it with gowec volume get "+id)) + "\n"
 	case m != nil && attaching:
 		lines += ui.Warn("It is still attaching to "+m.Name) + "\n"
 	case m != nil && !attached:
-		lines += ui.Warn(r.app.Refs("It wasn't attached to "+m.Name+"; try gowec volume attach "+name+" --vm "+m.Name)) + "\n"
+		lines += ui.Warn(r.app.Refs("It wasn't attached to "+m.Name+"; try gowec volume attach "+id+" --vm "+m.ID)) + "\n"
 	case m != nil:
 		lines += ui.Dim.Render("  attached to "+m.Name) + "\n"
 	}
@@ -388,7 +396,13 @@ func volumeAttachCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if v, err := c.GetVolume(cmd.Context(), id); err == nil && !v.IsBoot() {
+			v, err := c.GetVolume(cmd.Context(), id)
+			if err != nil {
+				fmt.Fprintln(r.app.Err, ui.Warn(args[0]+" is attached to "+m.Name+", but gowec couldn't check that it is the boot disk. "+
+					"Its kind should be root disk in: "+r.app.Refs("gowec volume get "+id)))
+				return err
+			}
+			if !v.IsBoot() {
 				return fmt.Errorf("%s was attached to %s as a data disk: this WEC environment can't attach a boot disk yet, "+
 					"so detach it and use the dashboard", v.Name, m.Name)
 			}
@@ -429,7 +443,7 @@ func volumeDetachCmd(r *run) *cobra.Command {
 					v.Name, v.MachineName), v.MachineName+" won't start without its boot disk"); err != nil {
 					return err
 				}
-				done += r.app.Refs("; put it back with gowec volume attach " + v.Name + " --vm " + v.MachineName + " --boot")
+				done += r.app.Refs("; put it back with gowec volume attach " + v.ID + " --vm " + v.MachineID + " --boot")
 			}
 			accepted, err := c.DetachVolume(cmd.Context(), id)
 			if err != nil {
