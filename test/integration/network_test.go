@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -126,4 +127,29 @@ func TestIssue22_NetworkGetShowsACL(t *testing.T) {
 	r := gowec(t, a, "network", "get", "my-network")
 	wantCode(t, r, 0)
 	wantIn(t, r.Out, "stdout", "default_allow")
+}
+
+// #17: attaching an address in a VPC sends the VM's network, even when the VM
+// is on a single one. The API answers 404 without it.
+func TestIssue17_AttachSendsTheVMsNetwork(t *testing.T) {
+	openIssue(t, "#17: address attach leaves the network out for a VM on a single network")
+	a := newAPI(t)
+	vm := map[string]any{"id": vmID, "name": "my-vm", "state": "Running",
+		"addresses": []any{map[string]any{"network_id": netID, "network_name": "my-network", "ip_address": "10.1.1.5"}}}
+	a.on("GET", "/machines/{id}", byID("machine", vm))
+	a.on("GET", "/addresses", list(map[string]any{"id": "ip-1", "ip_address": "203.0.113.10", "vpc_id": vpcID}))
+	a.on("GET", "/networks", list(map[string]any{"id": netID, "name": "my-network", "vpc_id": vpcID}))
+	// Like the API: without network_id, nothing is found.
+	a.on("POST", "/addresses/{id}/static-nat", func(w http.ResponseWriter, _ *http.Request, _ map[string]string, body map[string]any) {
+		if body["network_id"] != netID {
+			apiError(w, 404, "not_found", "Nothing with that id exists on this account.")
+			return
+		}
+		writeJSON(w, 202, map[string]any{"job_id": jobID, "status": "pending"})
+	})
+	a.job(jobID, "succeeded", "")
+
+	r := gowec(t, a, "address", "attach", "203.0.113.10", "--vm", "my-vm")
+	wantCode(t, r, 0)
+	wantIn(t, r.Out, "stdout", "my-vm")
 }
