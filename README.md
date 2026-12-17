@@ -15,12 +15,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2563eb" alt="MIT license"></a>
 </p>
 
-`gowec` manages your WEC VMs, storage, networks, plans and support tickets
+`gowec` manages your WEC VMs, storage, networks and support tickets
 with an account API key. Run `gowec` alone for an interactive console with tab
 completion, or give it a command for scripts and CI.
-
-> gowec works with prepaid WEC accounts, through the public API at
-> `https://prepaid-cloudapi.wiline.com`.
 
 ## Install
 
@@ -50,30 +47,30 @@ gowec auth status     # who you are, what the key can do, when it expires
 Commands read `gowec <resource> <action> [target] [flags]`, and targets can be names:
 
 ```bash
-gowec vm list                  # your VMs, their usage, price and renewal
+gowec vm list                  # your VMs and their usage
 gowec vm start web-1           # waits until it's done; -d to just print the job id
 gowec vm get web-1 -o json     # the API's own object, for scripts
-gowec wallet show
+gowec volume list
 gowec ticket create --title "Need more backups" --message "…"
 gowec                          # the interactive console
 ```
 
 | Area | Resources |
 |---|---|
-| Compute | `vm`, `plan`, `snapshot`, `backup` |
+| Compute | `vm`, `snapshot`, `backup` |
 | Storage | `volume` |
 | Networking | `vpc`, `network`, `address`, `firewall`, `lb`, `vpn` |
-| Account | `wallet`, `ssh-key`, `ticket` |
-| Catalog | `zone`, `size`, `template`, `disk`, `price`, `bundle` |
+| Account | `ssh-key`, `ticket` |
+| Catalog | `zone`, `size`, `template`, `disk`, `price` |
 
 `gowec --help` lists everything, and `gowec <resource> --help` shows each
 command with examples. [All commands →](docs/commands.md)
 
 ## Safe with money
 
-- **Paid commands quote first** and ask before charging the wallet.
-- **Deletes ask first.** Without a terminal, both need `--yes`, or `--max-price` for paid commands.
-- **Nothing is charged twice.** Retries reuse the same idempotency key, and a changed price is never accepted for you.
+- **Commands that cost money ask first.** `vm create` also shows the size's monthly price.
+- **Deletes ask first.** Without a terminal, both need `--yes`.
+- **Nothing is created twice.** Retries reuse the same idempotency key.
 
 [How spending and deleting work →](docs/spending.md)
 

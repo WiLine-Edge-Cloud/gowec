@@ -18,17 +18,16 @@ import (
 )
 
 // machineView is a machine with what the instances table joins onto it:
-// its plan, its root disk and its use over the last day.
+// its root disk and its use over the last day.
 type machineView struct {
 	wec.Machine
-	plan   *wec.Plan
 	diskGB float64
 	usage  *wec.MachineUsage
 }
 
-// machineViews joins plans, root volumes and usage onto machines, the way
-// the portal's instances table does. Each extra is fail-open: a key without
-// billing view, or a metrics hiccup, leaves its columns blank, not the list.
+// machineViews joins root volumes and usage onto machines, the way the
+// portal's instances table does. Each extra is fail-open: a key without storage
+// view, or a metrics hiccup, leaves its columns blank, not the list.
 func machineViews(ctx context.Context, c *wec.Client, machines []wec.Machine) []machineView {
 	ids := make([]string, len(machines))
 	for i, m := range machines {
@@ -36,17 +35,10 @@ func machineViews(ctx context.Context, c *wec.Client, machines []wec.Machine) []
 	}
 	var (
 		wg    sync.WaitGroup
-		plans map[string]*wec.Plan
 		disks = map[string]float64{}
 		usage *wec.MachinesUsage
 	)
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		if all, err := c.ListPlans(ctx); err == nil {
-			plans = wec.PlansByMachine(all)
-		}
-	}()
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		if vols, err := c.ListVolumes(ctx, wec.ListOptions{}); err == nil {
@@ -67,7 +59,7 @@ func machineViews(ctx context.Context, c *wec.Client, machines []wec.Machine) []
 
 	views := make([]machineView, len(machines))
 	for i, m := range machines {
-		v := machineView{Machine: m, plan: plans[m.ID], diskGB: disks[m.ID]}
+		v := machineView{Machine: m, diskGB: disks[m.ID]}
 		if m.RootDiskGB > 0 {
 			v.diskGB = float64(m.RootDiskGB)
 		}
@@ -112,8 +104,6 @@ func machineColumns(now time.Time) []column {
 			}
 			return ui.Green.Render("✓") + " Daily"
 		}},
-		{"PRICE", 2, func(v machineView) string { return machinePrice(v.plan) }},
-		{"RENEWAL", 4, func(v machineView) string { return machineRenewal(v.plan, now) }},
 		{"CREATED", 8, func(v machineView) string { return created(v.Created, now) }},
 	}
 }
@@ -324,59 +314,6 @@ func zoneName(zone string) string {
 		words[i] = strings.ToUpper(w[:1]) + w[1:]
 	}
 	return dash(strings.Join(words, " "))
-}
-
-// machinePrice is a month of the machine's plan, add-ons included; a longer
-// term also shows what the whole term cost.
-func machinePrice(p *wec.Plan) string {
-	if p == nil {
-		return ui.Dim.Render("—")
-	}
-	monthly, ok := p.Monthly()
-	if !ok {
-		return ui.Dim.Render("—")
-	}
-	top := ui.Bold.Render(money(monthly, "")) + ui.Dim.Render("/mo")
-	sub := "Monthly"
-	switch {
-	case p.TermMonths == 12:
-		sub = money(p.Paid(), "") + "/yr"
-	case p.TermMonths > 12 && p.TermMonths%12 == 0:
-		sub = fmt.Sprintf("%s/%d yrs", money(p.Paid(), ""), p.TermMonths/12)
-	case p.TermMonths > 1:
-		sub = fmt.Sprintf("%s/%d mo", money(p.Paid(), ""), p.TermMonths)
-	}
-	return top + "\n" + ui.Dim.Render(sub)
-}
-
-// machineRenewal says when the plan renews, or when it ends and takes the
-// machine with it (amber, as in the portal).
-func machineRenewal(p *wec.Plan, now time.Time) string {
-	if p == nil {
-		return ui.Dim.Render("—")
-	}
-	ends, ok := parseTime(p.EndsAt)
-	if !ok {
-		return ui.Dim.Render("—")
-	}
-	days := int(math.Ceil(ends.Sub(now).Hours() / 24))
-	when := fmt.Sprintf("in %d days", days)
-	switch {
-	case days == 1:
-		when = "tomorrow"
-	case days == 0:
-		when = "today"
-	case days < 0:
-		when = "ended"
-	}
-	date := ends.Local().Format("Jan 2, 2006")
-	if p.AutoRenew {
-		return "Renews " + date + "\n" + ui.Dim.Render(when)
-	}
-	if days >= 0 {
-		when = "removed then · " + when
-	}
-	return ui.Yellow.Render("Ends "+date) + "\n" + ui.Dim.Render(when)
 }
 
 func created(ts string, now time.Time) string {

@@ -143,28 +143,18 @@ func volumeGetCmd(r *run) *cobra.Command {
 
 func volumeCreateCmd(r *run) *cobra.Command {
 	var name, zone, offering, machine string
-	var size, term int
-	var price, maxPrice float64
-	var noAutoRenew bool
+	var size int
 	cmd := &cobra.Command{
-		Use:     "create --name <name> --zone <zone> --offering <disk> [--term <months>]",
+		Use:     "create --name <name> --zone <zone> --offering <disk> [--vm <vm>]",
 		Aliases: []string{"new"},
-		Short:   "Make a data volume (on prepaid, a plan of its own that charges the wallet)",
-		Long: "Make a data volume. On a prepaid account a volume is a plan of its own: pass --term.\n" +
-			"gowec quotes the price and asks before charging the wallet; in scripts, pass --yes, or\n" +
-			"--max-price to refuse anything dearer.",
-		Example: "  gowec volume create --name data-1 --zone princeton --offering s-nvme-1-50gb --term 12\n" +
+		Short:   "Make a data volume (it is billed while it exists)",
+		Long: "Make a data volume. It is billed while it exists, so gowec asks first; in scripts,\n" +
+			"pass --yes.",
+		Example: "  gowec volume create --name data-1 --zone princeton --offering s-nvme-1-50gb\n" +
 			"  gowec volume create --name scratch --zone princeton --offering Custom --size 200 --vm web-1",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			plan := cmd.Flags().Changed("term")
-			switch {
-			case plan && term != 1 && term != 12 && term != 24:
-				return usagef("--term must be 1, 12 or 24 months")
-			case !plan && maxPrice > 0:
-				return usagef("--max-price goes with --term")
-			}
 			c, err := r.client()
 			if err != nil {
 				return err
@@ -194,93 +184,45 @@ func volumeCreateCmd(r *run) *cobra.Command {
 				}
 			}
 
-			if plan {
-				quote, err := c.QuoteVolumePlan(ctx, disk.ID, size)
-				if err != nil {
-					return err
-				}
-				if price, err = quote.Total(term); err != nil {
-					return err
-				}
-			}
 			if r.output == "table" && !r.quiet {
-				fmt.Fprint(r.app.Err, volumeSummary(name, zone, gbs, m, plan, term, price))
+				fmt.Fprint(r.app.Err, volumeSummary(name, zone, gbs, m))
 			}
-			if !plan {
-				if err := r.confirm(fmt.Sprintf("Create %s? It is billed while it exists.", name),
-					"creating a volume can spend"); err != nil {
-					return err
-				}
-				body := wec.CreateVolume{Name: name, ZoneID: zoneID, DiskOfferingID: disk.ID}
-				if disk.CustomSize {
-					body.SizeGB = size
-				}
-				accepted, err := c.CreateVolume(ctx, body, r.idempotencyKey())
-				if wec.IsCode(err, "use_volume_plan") {
-					fmt.Fprintln(r.app.Err, ui.Warn("On prepaid a volume is a plan of its own: add --term 1, 12 or 24."))
-				}
-				if err != nil {
-					return err
-				}
-				r.app.ForgetNames()
-				if m == nil {
-					return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
-				}
-				ref := accepted.ResourceID // a name can be taken twice
-				if ref == "" {
-					ref = shellArg(name)
-				}
-				attach := r.app.Refs("gowec volume attach " + ref + " --vm " + m.ID)
-				if r.detach {
-					fmt.Fprintln(r.app.Err, ui.Warn("With --detach it isn't attached to "+m.Name+". Once it is ready: "+attach))
-					return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
-				}
-				volume, err := r.followJob(ctx, c, accepted, "Creating "+name)
-				if err != nil {
-					return err
-				}
-				if err := r.attachNew(ctx, c, volume.ResourceID, name, m); err != nil {
-					fmt.Fprintln(r.app.Err, ui.Warn(name+" was made, but it isn't attached to "+m.Name+". Attach it with: "+attach))
-					return err
-				}
-				return r.show(volume, []string{volume.ResourceID}, func() string {
-					return ui.Success(name+" is ready and attached to "+m.Name) + "\n"
-				})
+			if err := r.confirm(fmt.Sprintf("Create %s? It is billed while it exists.", name),
+				"creating a volume can spend"); err != nil {
+				return err
 			}
-
-			if maxPrice > 0 && price > maxPrice {
-				return fmt.Errorf("the price, %s, is above --max-price %s; nothing was charged",
-					money(price, ""), money(maxPrice, ""))
-			}
-			if maxPrice <= 0 {
-				if err := r.confirm(fmt.Sprintf("Buy %s for %s from the wallet?", name, money(price, "")),
-					"buying a volume charges the wallet"); err != nil {
-					return err
-				}
-			}
-			body := wec.BuyVolume{Name: name, ZoneID: zoneID, DiskOfferingID: disk.ID, TermMonths: term,
-				AutoRenew: !noAutoRenew, QuotedTotal: price}
+			body := wec.CreateVolume{Name: name, ZoneID: zoneID, DiskOfferingID: disk.ID}
 			if disk.CustomSize {
 				body.SizeGB = size
 			}
-			if m != nil {
-				body.VirtualMachineID = m.ID
-			}
-			spin := ui.StartSpinner(r.app.Err, r.tty(), "Buying "+name+"…")
-			out, err := c.BuyVolumePlan(ctx, body, r.idempotencyKey())
-			spin.Stop()
-			if wec.IsCode(err, "plan_price_changed") {
-				if now, ok := err.(*wec.APIError).Extra["quoted_total"].(float64); ok {
-					fmt.Fprintln(r.app.Err, ui.Warn(fmt.Sprintf("The price moved to %s since the quote; nothing was charged. "+
-						"Run it again to see it.", money(now, ""))))
-				}
-			}
+			accepted, err := c.CreateVolume(ctx, body, r.idempotencyKey())
 			if err != nil {
 				return err
 			}
 			r.app.ForgetNames()
-			id, _ := out["volume_id"].(string)
-			return r.show(out, []string{id}, func() string { return volumeBought(r, name, id, out, m) })
+			if m == nil {
+				return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
+			}
+			ref := accepted.ResourceID // a name can be taken twice
+			if ref == "" {
+				ref = shellArg(name)
+			}
+			attach := r.app.Refs("gowec volume attach " + ref + " --vm " + m.ID)
+			if r.detach {
+				fmt.Fprintln(r.app.Err, ui.Warn("With --detach it isn't attached to "+m.Name+". Once it is ready: "+attach))
+				return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
+			}
+			volume, err := r.followJob(ctx, c, accepted, "Creating "+name)
+			if err != nil {
+				return err
+			}
+			if err := r.attachNew(ctx, c, volume.ResourceID, name, m); err != nil {
+				fmt.Fprintln(r.app.Err, ui.Warn(name+" was made, but it isn't attached to "+m.Name+". Attach it with: "+attach))
+				return err
+			}
+			return r.show(volume, []string{volume.ResourceID}, func() string {
+				return ui.Success(name+" is ready and attached to "+m.Name) + "\n"
+			})
 		},
 	}
 	f := cmd.Flags()
@@ -289,13 +231,9 @@ func volumeCreateCmd(r *run) *cobra.Command {
 	f.StringVar(&offering, "offering", "", "disk offering, name or id (gowec disk list)")
 	f.IntVar(&size, "size", 0, "size in GB, for a custom-size offering")
 	f.StringVar(&machine, "vm", "", "attach it to this VM (name or id), in the same zone")
-	f.IntVar(&term, "term", 0, "prepaid: buy it as a plan for 1, 12 or 24 months")
-	f.Float64Var(&maxPrice, "max-price", 0, "prepaid: buy without asking if the price is at most this; refuse otherwise")
-	f.BoolVar(&noAutoRenew, "no-auto-renew", false, "prepaid: end the plan at its term instead of renewing it")
 	for _, flag := range []string{"name", "zone", "offering"} {
 		_ = cmd.MarkFlagRequired(flag)
 	}
-	_ = cmd.RegisterFlagCompletionFunc("term", fixed("1", "12", "24"))
 	storageMachineFlag(r, cmd)
 	return cmd
 }
@@ -310,7 +248,7 @@ func (r *run) attachNew(ctx context.Context, c *wec.Client, volumeID, name strin
 	return err
 }
 
-func volumeSummary(name, zone string, gbs float64, m *wec.Machine, plan bool, term int, price float64) string {
+func volumeSummary(name, zone string, gbs float64, m *wec.Machine) string {
 	pairs := [][2]string{
 		{"Volume", ui.Bold.Render(name)},
 		{"Size", fmt.Sprintf("%g GB", gbs)},
@@ -319,43 +257,7 @@ func volumeSummary(name, zone string, gbs float64, m *wec.Machine, plan bool, te
 	if m != nil {
 		pairs = append(pairs, [2]string{"VM", m.Name})
 	}
-	if plan {
-		months := "1 month"
-		if term > 1 {
-			months = fmt.Sprintf("%d months", term)
-		}
-		total := ui.Bold.Render(money(price, ""))
-		if term > 1 {
-			total += ui.Dim.Render(fmt.Sprintf("  (%s a month)", money(price/float64(term), "")))
-		}
-		pairs = append(pairs, [2]string{"Term", months}, [2]string{"Total", total})
-	}
 	return "\n" + ui.Pairs(pairs) + "\n"
-}
-
-// volumeBought says how a volume plan purchase came out.
-func volumeBought(r *run, name, id string, out map[string]any, m *wec.Machine) string {
-	if id == "" {
-		id = shellArg(name)
-	}
-	msg := "Bought " + name
-	if charged, ok := out["charged"].(float64); ok {
-		msg += " · " + money(charged, "") + " charged"
-	}
-	lines := ui.Success(msg) + "\n"
-	attached, _ := out["attached"].(bool)
-	attaching, _ := out["attaching"].(bool)
-	switch {
-	case out["finishing"] == true:
-		lines += ui.Warn(r.app.Refs("It is still being made; check it with gowec volume get "+id)) + "\n"
-	case m != nil && attaching:
-		lines += ui.Warn("It is still attaching to "+m.Name) + "\n"
-	case m != nil && !attached:
-		lines += ui.Warn(r.app.Refs("It wasn't attached to "+m.Name+"; try gowec volume attach "+id+" --vm "+m.ID)) + "\n"
-	case m != nil:
-		lines += ui.Dim.Render("  attached to "+m.Name) + "\n"
-	}
-	return lines
 }
 
 func volumeAttachCmd(r *run) *cobra.Command {
@@ -458,7 +360,7 @@ func volumeResizeCmd(r *run) *cobra.Command {
 	var offering string
 	cmd := &cobra.Command{
 		Use:               "resize <volume> --size <gb> | --offering <disk>",
-		Short:             "Grow a volume (postpaid; it may cost more)",
+		Short:             "Grow a volume (it may cost more)",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: volumeArg(r),
 		RunE: func(cmd *cobra.Command, args []string) error {

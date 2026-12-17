@@ -2,9 +2,7 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -272,10 +270,8 @@ func lbCreateCmd(r *run) *cobra.Command {
 		Aliases: []string{"new"},
 		Short:   "Create a load balancer on a new public address",
 		Long: "Create a load balancer on a new public address of the VPC. It sends each\n" +
-			"listener's public port to the machines on one subnet. On postpaid the address\n" +
-			"is billed like any other. On prepaid the balancer costs its address: a month is\n" +
-			"charged to the wallet when it is created, and deleting it releases the address.\n" +
-			"gowec shows the price and asks first; in scripts you pass --yes.\n\n" +
+			"listener's public port to the machines on one subnet. The address is billed\n" +
+			"like any other, so gowec asks first; in scripts you pass --yes.\n\n" +
 			listenerHelp,
 		Example: "  gowec lb create web --vpc prod --subnet front --listener 80:8080 --listener 443:8443 --vm web-1,web-2",
 		Args:    cobra.ExactArgs(1),
@@ -312,19 +308,9 @@ func lbCreateCmd(r *run) *cobra.Command {
 					return err
 				}
 			}
-			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
-			quote, err := c.QuoteLoadBalancer(ctx, v.ID)
-			spin.Stop()
-			var apiErr *wec.APIError
-			if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
-				quote, err = &wec.MonthQuote{}, nil // an API from before the quote: nothing to show
-			}
-			if err != nil {
-				return err
-			}
-			question := fmt.Sprintf("Create load balancer %s on %s? It reserves a new public address.%s",
-				body.Name, n.Name, chargeNote(quote))
-			if err := r.confirm(question, "creating a load balancer reserves an address and can charge the wallet"); err != nil {
+			question := fmt.Sprintf("Create load balancer %s on %s? It reserves a new public address, which is billed.",
+				body.Name, n.Name)
+			if err := r.confirm(question, "creating a load balancer reserves an address, which is billed"); err != nil {
 				return err
 			}
 			accepted, err := c.CreateLoadBalancer(ctx, v.ID, body, r.idempotencyKey())
@@ -338,7 +324,7 @@ func lbCreateCmd(r *run) *cobra.Command {
 					return ui.Success("Creating "+body.Name+" · operation "+op.OperationID) + "\n"
 				})
 			}
-			spin = ui.StartSpinner(r.app.Err, r.tty(), "Creating "+body.Name+"…")
+			spin := ui.StartSpinner(r.app.Err, r.tty(), "Creating "+body.Name+"…")
 			op, err = c.WaitOperation(ctx, op, nil)
 			spin.Stop()
 			if err != nil {
@@ -374,7 +360,7 @@ func lbDeleteCmd(r *run) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "delete <lb> --vpc <vpc> [--release-address]",
 		Aliases: []string{"rm", "remove"},
-		Short:   "Delete a load balancer (its address is kept unless --release-address; on prepaid it always goes)",
+		Short:   "Delete a load balancer (its address is kept unless --release-address)",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := r.client()
@@ -401,7 +387,7 @@ func lbDeleteCmd(r *run) *cobra.Command {
 		},
 	}
 	addVPCFlag(r, cmd, &vpc)
-	cmd.Flags().BoolVar(&release, "release-address", false, "also give the public address back (always, on prepaid)")
+	cmd.Flags().BoolVar(&release, "release-address", false, "also give the public address back")
 	return cmd
 }
 

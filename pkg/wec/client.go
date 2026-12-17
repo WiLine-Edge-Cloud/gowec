@@ -25,7 +25,7 @@ const maxAttempts = 3
 
 // Client calls the public API with one key.
 type Client struct {
-	BaseURL   string // the host, e.g. https://prepaid-cloudapi.wiline.com
+	BaseURL   string // the host, e.g. https://production-cloudapi.wiline.com
 	Token     string // wec_<env>_<id>_<secret>
 	UserAgent string
 	HTTP      *http.Client

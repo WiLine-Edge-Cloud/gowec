@@ -32,16 +32,16 @@ make dist     # a release build of every platform in dist/ (needs goreleaser); u
    - `r.idempotencyKey` for paid calls;
    - `r.completeNames` for tab completion;
    - `ui.Table`, `ui.RowTable` and `ui.Pairs` for tables and detail views.
-3. Follow the rules in [Spending and deleting](spending.md) for anything that charges or destroys.
-4. Try it on a test account before anything that charges.
+3. Follow the rules in [Spending and deleting](spending.md) for anything that spends or destroys.
+4. Try it on a test account before anything that costs money.
 
-**Tests are kept small.** Only the money logic has unit tests: idempotent retries, the error shape, quote totals. Prices themselves come from the API's quotes. Check everything else in the running app. `--api-url` points a context at another API host, such as a local server:
+**Tests are kept small.** Only what can spend or cut something by mistake has unit tests: idempotent retries, the error shape, confirmations. Check everything else in the running app. `--api-url` points a context at another API host, such as a local server:
 
 ```bash
 gowec auth login --context dev --api-url http://localhost:5050
 ```
 
-Paid commands spend real wallet money, so run them deliberately.
+Some commands cost real money, so run them deliberately.
 
 gowec uses only the public API. A feature that needs something the API doesn't offer starts with a new API endpoint.
 

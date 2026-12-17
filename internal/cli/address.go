@@ -47,10 +47,9 @@ func addressAllocateCmd(r *run) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "allocate --vpc <vpc> [--vm <vm>]",
 		Aliases: []string{"new", "create"},
-		Short:   "Take a new public address in a VPC (it may charge the wallet)",
-		Long: "Take a new public address in a VPC. On prepaid, a month of it is charged to the\n" +
-			"wallet unless the VM's plan already includes one; an address must be for a\n" +
-			"VM. gowec prices it first and asks; in scripts, pass --yes.",
+		Short:   "Take a new public address in a VPC (it is billed while you have it)",
+		Long: "Take a new public address in a VPC. It is billed until you release it, so gowec\n" +
+			"asks first; in scripts, pass --yes.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := r.client()
@@ -70,15 +69,8 @@ func addressAllocateCmd(r *run) *cobra.Command {
 				}
 				machineID, forName = m.ID, " for "+m.Name
 			}
-			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
-			quote, err := c.QuoteAddress(ctx, v.ID, machineID)
-			spin.Stop()
-			if err != nil {
-				r.planAddonHint(err, machine, "address", "public address is")
-				return err
-			}
-			question := fmt.Sprintf("Allocate a public address in %s%s?%s", v.Name, forName, chargeNote(quote))
-			if err := r.confirm(question, "allocating can charge the wallet"); err != nil {
+			question := fmt.Sprintf("Allocate a public address in %s%s? It is billed until you release it.", v.Name, forName)
+			if err := r.confirm(question, "an address is billed"); err != nil {
 				return err
 			}
 			accepted, err := c.AllocateAddress(ctx, v.ID, machineID, r.idempotencyKey())
@@ -108,7 +100,7 @@ func addressAllocateCmd(r *run) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&vpc, "vpc", "", "the VPC (name or id)")
-	cmd.Flags().StringVar(&machine, "vm", "", "the VM it is for (name or id); its plan may pay for it")
+	cmd.Flags().StringVar(&machine, "vm", "", "the VM it is for (name or id)")
 	_ = cmd.MarkFlagRequired("vpc")
 	netCompleteFlag(r, cmd, "vpc", "vpc", listVPCNames)
 	netCompleteFlag(r, cmd, "vm", "vm", listMachineNames)

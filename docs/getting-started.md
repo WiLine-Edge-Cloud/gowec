@@ -47,7 +47,7 @@ gowec completion zsh > "${fpath[1]}/_gowec"      # bash, fish and powershell wor
 2. **Choose what the key can do.**
    - **Name:** something you'll recognise later, such as "gowec on my laptop".
    - **What it can do:** **Read only** lets gowec look but not change anything. To start, stop or create things, set **Manage** on those areas, or pick **Full access**.
-   - **Money and deletes:** turn on **Can spend from the wallet** for commands that charge, such as `vm create`, `plan upgrade` and `plan addon add`. Turn on **Can delete resources** for `delete` and `release` commands. Both need **Manage** on at least one area.
+   - **Money and deletes:** turn on **Can spend** for commands that cost money, such as `vm create`, `volume create` and `address allocate`. Turn on **Can delete resources** for `delete` and `release` commands. Both need **Manage** on at least one area.
    - **Expires:** 30 days, 90 days, 1 year or a date. Create a new key before it runs out.
 
    <img src="images/create-api-key.png" alt="The Create an API key dialog: name, what it can do per area, money and deletes, and expiry" width="420">
@@ -68,7 +68,7 @@ gowec auth logout                                  # forget the saved key (it st
 **Contexts.** Each key is saved under a *context*: an API host plus a key.
 - Contexts live in `~/.config/gowec/config.yaml`, readable by you only (mode 0600).
 - `gowec context list` lists them, and `gowec context use <name>` switches.
-- The default host is the prepaid deployment, `https://prepaid-cloudapi.wiline.com`.
+- The default host is `https://production-cloudapi.wiline.com`.
 
 | Environment variable | What it does |
 |---|---|
@@ -94,7 +94,7 @@ Run `gowec` with no arguments on a terminal.
 **Inside the console**
 - Type any command without the `gowec` prefix. If you type it out of habit (or paste a line from these docs), it is ignored.
 - Help, examples and hints inside the console drop the prefix too, so what they show is what you type. Outside it they keep `gowec`.
-- **Tab** completes commands, flags and names: VMs, volumes, networks, VPCs, addresses, ACLs, security groups, tickets, plans.
+- **Tab** completes commands, flags and names: VMs, volumes, networks, VPCs, addresses, ACLs, security groups, tickets.
 - History is kept in `~/.config/gowec/history`.
 - **Ctrl-C** stops the running command or wait, and keeps the console open.
 - **Ctrl-D**, `exit` or `quit` leaves.

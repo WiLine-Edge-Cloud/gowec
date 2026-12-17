@@ -11,8 +11,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// DefaultAPIURL is the prepaid deployment, the only line with the public API.
-const DefaultAPIURL = "https://prepaid-cloudapi.wiline.com"
+// DefaultAPIURL is the production API.
+const DefaultAPIURL = "https://production-cloudapi.wiline.com"
 
 // Context is one API host and the key used against it.
 type Context struct {

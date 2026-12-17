@@ -85,13 +85,13 @@ func NewRoot(app *App) *cobra.Command {
 	for _, cmd := range []*cobra.Command{
 		machineCmd(r), volumeCmd(r), snapshotCmd(r), backupCmd(r),
 		networkCmd(r), vpcCmd(r), vpnCmd(r), lbCmd(r), addressCmd(r), firewallCmd(r), sshKeyCmd(r),
-		planCmd(r), walletCmd(r), ticketCmd(r),
-		zoneCmd(r), sizeCmd(r), templateCmd(r), diskCmd(r), priceCmd(r), bundleCmd(r),
+		ticketCmd(r),
+		zoneCmd(r), sizeCmd(r), templateCmd(r), diskCmd(r), priceCmd(r),
 	} {
 		cmd.GroupID = "resources"
 		root.AddCommand(cmd)
 	}
-	for _, cmd := range []*cobra.Command{jobCmd(r), launchCmd(r), upgradeCmd(r)} {
+	for _, cmd := range []*cobra.Command{jobCmd(r)} {
 		cmd.GroupID = "follow"
 		root.AddCommand(cmd)
 	}

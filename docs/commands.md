@@ -5,7 +5,7 @@
 Every command with examples. `gowec --help` and `gowec <resource> --help` show the same from the terminal.
 
 - [How commands read](#how-commands-read)
-- [VMs](#vms) · [Plans](#plans-prepaid) · [Storage](#storage) · [Networking](#networking) · [Account](#account) · [Catalog](#catalog)
+- [VMs](#vms) · [Storage](#storage) · [Networking](#networking) · [Account](#account) · [Catalog](#catalog)
 - [Following background work](#following-background-work)
 - [Known limits](#known-limits)
 
@@ -37,15 +37,15 @@ gowec vm resize web-1 --size wa-gnp-1.2c-4gb
 gowec vm rename web-1 --name api-1
 gowec vm delete web-1
 gowec vm create --name web-2 --zone princeton --template "Ubuntu 24.04 LTS" \
-  --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet --term 12 --backups
+  --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet
 ```
 
 `vm list` matches the portal's instances table. Each VM takes two lines:
 
 ```
-NAME                         RESOURCES               USAGE 24H              STATUS      PUBLIC IP     BACKUPS     PRICE        RENEWAL
-hardy-tiger-b564 Basic AMD   2 vCPU · 4 GB           ▁▂▁▁█▁▁▁▁▁▁▁ 0% cpu    ▶ Running   No address    ✓ Daily     $30.76/mo    Renews Oct 14, 2027
-Ubuntu 24.04 LTS             50 GB disk · 2000 MHz                8% mem                                  $369.12/yr   in 364 days
+NAME                         RESOURCES               USAGE 24H              STATUS      PUBLIC IP     BACKUPS     CREATED
+hardy-tiger-b564 Basic AMD   2 vCPU · 4 GB           ▁▂▁▁█▁▁▁▁▁▁▁ 0% cpu    ▶ Running   No address    ✓ Daily     Oct 14, 2026
+Ubuntu 24.04 LTS             50 GB disk · 2000 MHz                8% mem                                              64 days ago
 ```
 
 | Column | What it shows |
@@ -54,29 +54,10 @@ Ubuntu 24.04 LTS             50 GB disk · 2000 MHz                8% mem       
 | Resources | Size, disk and CPU speed |
 | Usage 24h | A CPU sparkline for the last day, with current CPU and memory |
 | Status, zone, address, backups | As in the portal |
-| Price | The plan's monthly cost with its add-ons, plus the term total |
-| Renewal | "Renews …", or "Ends …" in amber when the plan won't renew, with days left |
+| Created | The day it was created, and how long ago |
 
 - **Narrow terminals:** columns drop until the table fits, least useful first. Zone goes first when every VM is in the same zone.
-- **Missing data:** if plans or usage can't be read (for example, a key without billing view), those cells show "—" and the list still appears.
-
-## Plans (prepaid)
-
-On prepaid, every VM runs on a plan: 1, 12 or 24 months, paid from the wallet up front.
-
-```bash
-gowec plan list                               # plans still running; --all adds ended ones
-gowec plan quote --size wa-gnp-1.1c-0.5gb --disk 20
-gowec plan upgrade web-1 --term 12            # longer term; charges the difference
-gowec plan addon quote web-1                  # what backups and an address cost on this plan
-gowec plan addon add web-1 backups
-gowec plan addon add web-1 address --network Default-Subnet
-gowec plan addon remove web-1 address         # the days left are refunded
-gowec plan delete-now <plan-id>               # delete the VM and its plan now
-```
-
-- **Naming a plan:** any command that takes a plan also takes the VM's name.
-- **`plan delete-now`** refunds the unused days to the wallet within about a minute. Data volumes are kept, detached.
+- **Missing data:** if volumes or usage can't be read (for example, a key without storage view), those cells show "—" and the list still appears.
 
 ## Storage
 
@@ -85,7 +66,7 @@ Volumes:
 ```bash
 gowec volume list
 gowec volume get data-1
-gowec volume create --name data-1 --zone princeton --offering s-nvme-1-50gb --term 12   # prepaid: a plan of its own
+gowec volume create --name data-1 --zone princeton --offering s-nvme-1-50gb
 gowec volume create --name scratch --zone princeton --offering Custom --size 200 --vm web-1
 gowec volume attach data-1 --vm web-1
 gowec volume detach data-1
@@ -111,7 +92,7 @@ Backups and backup schedules:
 gowec backup list --vm web-1
 gowec backup create web-1
 gowec backup restore <backup-id>              # overwrites the VM's disks
-gowec backup enable web-1                     # a VM on a plan: gowec plan addon add web-1 backups
+gowec backup enable web-1
 gowec backup disable web-1 --delete-backups
 gowec backup schedule create web-1 --interval weekly --at 23:30 --day sun --keep 4
 gowec backup offering list
@@ -196,8 +177,6 @@ gowec vpn office delete dallas
 ## Account
 
 ```bash
-gowec wallet show
-gowec wallet transactions --limit 20
 gowec ssh-key add --name laptop --public-key-file ~/.ssh/id_ed25519.pub
 gowec ssh-key list
 gowec ticket list --since 2026-09-01
@@ -214,7 +193,6 @@ gowec size list --zone princeton
 gowec template list --zone princeton
 gowec disk list
 gowec price list                  # sizes and their prices
-gowec bundle list --zone princeton
 ```
 
 ## Following background work
@@ -222,17 +200,14 @@ gowec bundle list --zone princeton
 Long actions return an id. Commands wait by default; `-d` (`--detach`) prints the id instead. You can follow it later:
 
 ```bash
-gowec job wait <job-id>            # WEC actions: start, stop, attach, …
-gowec launch wait <launch-id>      # VM launches
-gowec upgrade wait <upgrade-id>    # plan upgrades
+gowec job wait <job-id>            # create, start, stop, attach, …
 ```
 
-Each of these also has `get`, which shows the current state once without waiting.
+`gowec job get` shows the current state once, without waiting.
 
 ## Known limits
 
 These come from the public API, not from gowec:
 
 - **VM snapshots aren't available yet.** The storage behind them doesn't support them yet, so WEC refuses them with an error.
-- **Prepaid data volumes can only be bought.** Resizing or removing one goes through the portal.
-- **`price list` shows the raw billing figures** for sizes only. Add-on prices appear in `plan addon quote` and `bundle list`.
+- **`price list` shows the raw billing figures** for sizes only, not disks, addresses or backups.
