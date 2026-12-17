@@ -1,12 +1,12 @@
 # Every push to main and every pull request:
-#   lint       gofmt, go mod tidy, go vet and staticcheck
-#   test       the tests with the race detector on Linux, macOS and Windows;
-#              coverage goes to the run's summary
+#   lint         gofmt, go mod tidy, go vet and staticcheck
+#   test         the tests with the race detector on Linux, macOS and Windows;
+#                coverage goes to the run's summary
 #   integration  the gowec binary against a fake API, one test per issue it
-#              fixed (test/integration), on Linux (with a terminal) and macOS
-#   vulncheck  known vulnerabilities in the code paths gowec uses
-#   build      every release platform builds, the release config is valid,
-#              and install.sh passes shellcheck
+#                fixed (test/integration), on Linux, where it has a terminal
+#   vulncheck    known vulnerabilities in the code paths gowec uses
+#   build        every release platform builds, the release config is valid,
+#                and install.sh passes shellcheck
 name: ci
 
 on:
@@ -17,10 +17,13 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch or pull request cancels the older run.
+# A new push to a pull request cancels that pull request's older run. Every
+# push to main gets a group of its own, so runs on main never wait for each
+# other: GitHub cancels a run that is waiting in a group when a newer one
+# joins it, which left merged commits on main without a result.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -41,6 +44,9 @@ jobs:
           go mod tidy
           git diff --exit-code go.mod go.sum || { echo "::error::Run go mod tidy and commit go.mod and go.sum"; exit 1; }
       - run: go vet -tags integration,smoke ./...
+      - name: go vet the tests for macOS
+        # The integration and smoke tests run on Linux here, and on Macs by hand.
+        run: GOOS=darwin go vet -tags integration,smoke ./test/...
       - name: staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 -tags integration,smoke ./...
 
@@ -76,11 +82,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   integration:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -89,16 +91,17 @@ jobs:
       - name: Issue tests
         run: go test -tags integration -count=1 -v ./test/integration/
       - name: What open issues still ask (informational)
-        if: matrix.os == 'ubuntu-latest'
         continue-on-error: true
         run: |
+          out=$(GOWEC_OPEN_ISSUES=1 go test -tags integration -count=1 -v ./test/integration/ || true)
+          open=$(printf '%s\n' "$out" | grep -E '^--- FAIL' || true)
           {
             echo "### Open issue checks"
             echo
-            echo "These fail until the issues are fixed; they don't fail the run."
+            echo "These fail until their issues are fixed; they don't fail the run."
             echo
             echo '```'
-            GOWEC_OPEN_ISSUES=1 go test -tags integration -count=1 -v ./test/integration/ | grep -E '^--- (FAIL|PASS)' || true
+            echo "${open:-none}"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

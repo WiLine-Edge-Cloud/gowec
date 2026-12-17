@@ -76,11 +76,13 @@ Every push to `main` and every pull request runs `.github/workflows/ci.yml`. A p
 
 | Job | What it checks |
 |---|---|
-| `lint` | `gofmt`, `go mod tidy`, `go vet` and `staticcheck`. `make lint` runs the same locally. |
+| `lint` | `gofmt`, `go mod tidy`, `go vet` (the tests also for macOS) and `staticcheck`. `make lint` runs the same locally. |
 | `test` | `go test -race` on Linux, macOS and Windows. The Linux run puts the coverage in the run's summary. |
-| `integration` | `make test-integration` on Linux and macOS. The Linux run lists the open-issue checks in the run's summary, without failing on them. |
+| `integration` | `make test-integration` on Linux, where the tests have a terminal. It also lists the open-issue checks in the run's summary, without failing on them. |
 | `vulncheck` | `govulncheck`: known vulnerabilities in the code gowec calls, including the Go standard library. |
 | `build` | Every release platform builds, the GoReleaser config is valid, and `install.sh` passes `shellcheck`. |
+
+A new push to a pull request cancels that pull request's older run. Runs on `main` never wait for or cancel each other, so every merged commit gets its own result.
 
 The CI badge in the README shows the state of `main`.
 
