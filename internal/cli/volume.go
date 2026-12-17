@@ -215,9 +215,6 @@ func volumeCreateCmd(r *run) *cobra.Command {
 				if disk.CustomSize {
 					body.SizeGB = size
 				}
-				if m != nil {
-					body.MachineID = m.ID
-				}
 				accepted, err := c.CreateVolume(ctx, body, r.idempotencyKey())
 				if wec.IsCode(err, "use_volume_plan") {
 					fmt.Fprintln(r.app.Err, ui.Warn("On prepaid a volume is a plan of its own: add --term 1, 12 or 24."))
@@ -226,7 +223,25 @@ func volumeCreateCmd(r *run) *cobra.Command {
 					return err
 				}
 				r.app.ForgetNames()
-				return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
+				if m == nil {
+					return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
+				}
+				attach := r.app.Refs("gowec volume attach " + name + " --vm " + m.Name)
+				if r.detach {
+					fmt.Fprintln(r.app.Err, ui.Warn("With --detach it isn't attached to "+m.Name+". Once it is ready: "+attach))
+					return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is ready")
+				}
+				volume, err := r.followJob(ctx, c, accepted, "Creating "+name)
+				if err != nil {
+					return err
+				}
+				if err := r.attachNew(ctx, c, volume.ResourceID, name, m); err != nil {
+					fmt.Fprintln(r.app.Err, ui.Warn(name+" was made, but it isn't attached to "+m.Name+". Attach it with: "+attach))
+					return err
+				}
+				return r.show(volume, []string{volume.ResourceID}, func() string {
+					return ui.Success(name+" is ready and attached to "+m.Name) + "\n"
+				})
 			}
 
 			if maxPrice > 0 && price > maxPrice {
@@ -279,6 +294,16 @@ func volumeCreateCmd(r *run) *cobra.Command {
 	_ = cmd.RegisterFlagCompletionFunc("term", fixed("1", "12", "24"))
 	storageMachineFlag(r, cmd)
 	return cmd
+}
+
+// attachNew attaches a volume that was just made, and waits for it.
+func (r *run) attachNew(ctx context.Context, c *wec.Client, volumeID, name string, m *wec.Machine) error {
+	accepted, err := c.AttachVolume(ctx, volumeID, m.ID, false)
+	if err != nil {
+		return err
+	}
+	_, err = r.followJob(ctx, c, accepted, "Attaching "+name+" to "+m.Name)
+	return err
 }
 
 func volumeSummary(name, zone string, gbs float64, m *wec.Machine, plan bool, term int, price float64) string {
