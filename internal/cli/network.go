@@ -299,6 +299,10 @@ func networkRestartCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := r.confirm(fmt.Sprintf("Restart %s (%s)? Its traffic stops while the router restarts.", n.Name, dash(n.CIDR)),
+				"a restart cuts traffic"); err != nil {
+				return err
+			}
 			accepted, err := c.RestartNetwork(cmd.Context(), n.ID)
 			if err != nil {
 				return err

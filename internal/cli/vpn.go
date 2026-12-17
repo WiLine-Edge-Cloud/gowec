@@ -343,6 +343,10 @@ func vpnResetCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if err := r.confirm(fmt.Sprintf("Reset the tunnel from %s to %s? Its traffic stops until it connects again.",
+				v.Name, x.Office.Name), "a reset cuts traffic"); err != nil {
+				return err
+			}
 			accepted, err := c.ResetVPNConnection(cmd.Context(), v.ID, x.ID)
 			if err != nil {
 				return err

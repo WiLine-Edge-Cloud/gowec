@@ -172,14 +172,18 @@ func sshKeyCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm("Remove the SSH key "+args[0]+"?", "removing a key"); err != nil {
+			k, err := c.FindSSHKey(cmd.Context(), args[0])
+			if err != nil {
 				return err
 			}
-			if err := c.DeleteSSHKey(cmd.Context(), args[0]); err != nil {
+			if err := r.confirm(fmt.Sprintf("Remove the SSH key %s (%s)?", k.Name, k.Fingerprint), "removing a key"); err != nil {
 				return err
 			}
-			return r.show(map[string]string{"name": args[0], "status": "deleted"}, []string{args[0]},
-				func() string { return ui.Success("Removed "+args[0]) + "\n" })
+			if err := c.DeleteSSHKey(cmd.Context(), k.Name); err != nil {
+				return err
+			}
+			return r.show(map[string]string{"name": k.Name, "status": "deleted"}, []string{k.Name},
+				func() string { return ui.Success("Removed "+k.Name) + "\n" })
 		},
 	}
 	return group("ssh-key", "SSH keys for new VMs", []string{"ssh-keys", "key", "keys"}, list, add, del)
