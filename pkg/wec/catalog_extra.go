@@ -3,7 +3,6 @@ package wec
 import (
 	"context"
 	"encoding/json"
-	"net/url"
 )
 
 // Price is a machine size with its price. The billing engine owns this
@@ -37,48 +36,48 @@ func (c *Client) ListPrices(ctx context.Context) ([]Price, error) {
 	return out.Offerings, err
 }
 
-// Bundle is a machine bundle for sale: a size, a root disk and a term at one
-// price. The billing engine owns this shape; Raw keeps what isn't typed.
-type Bundle struct {
-	ID           string         `json:"id"`
-	Name         string         `json:"name"`
-	TermMonths   int            `json:"term_months"`
-	PackagePrice *float64       `json:"package_price"`
-	City         string         `json:"city"`
-	CPUCount     int            `json:"cpunumber"`
-	MemoryMB     int            `json:"memory_mb"`
-	RootDiskGB   float64        `json:"root_disk_gb"`
-	Addons       []BundleAddon  `json:"addons"`
-	Raw          map[string]any `json:"-"`
-}
-
-// BundleAddon is an add-on a bundle can be bought with.
-type BundleAddon struct {
-	Type  string   `json:"resource_type"`
-	Price *float64 `json:"addon_price"`
-}
-
-func (b *Bundle) UnmarshalJSON(data []byte) error {
-	type plain Bundle
-	return keepRaw(data, (*plain)(b), &b.Raw)
-}
-
-func (b Bundle) MarshalJSON() ([]byte, error) { return json.Marshal(b.Raw) }
-
-// ListBundles returns the bundles for sale, optionally in one city (a zone's
-// name, lowercased).
-func (c *Client) ListBundles(ctx context.Context, city string) ([]Bundle, error) {
-	opts := ListOptions{}
-	if city != "" {
-		opts.Extra = url.Values{"city": {city}}
-	}
-	return listAll[Bundle](ctx, c, "/bundles", opts)
-}
-
 // keepRaw decodes data into typed and keeps the whole object in raw.
 func keepRaw(data []byte, typed any, raw *map[string]any) error {
 	if err := json.Unmarshal(data, typed); err != nil {
 		return err
 	}
 	return json.Unmarshal(data, raw)
+}
+
+// Offering is a kind of network or VPC that can be created.
+type Offering struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	DisplayText string `json:"display_text,omitempty"`
+	ForVPC      *bool  `json:"for_vpc,omitempty"`
+}
+
+func offeringKey(o Offering) (string, string) { return o.ID, o.Name }
+
+// ListNetworkOfferings returns the network offerings, optionally of one zone (id).
+func (c *Client) ListNetworkOfferings(ctx context.Context, zoneID string) ([]Offering, error) {
+	return listAll[Offering](ctx, c, "/network-offerings", zoneQuery(zoneID))
+}
+
+// ListVPCOfferings returns the VPC offerings, optionally of one zone (id).
+func (c *Client) ListVPCOfferings(ctx context.Context, zoneID string) ([]Offering, error) {
+	return listAll[Offering](ctx, c, "/vpc-offerings", zoneQuery(zoneID))
+}
+
+// ResolveNetworkOffering turns a network offering's name or id into its id.
+func (c *Client) ResolveNetworkOffering(ctx context.Context, ref string) (string, error) {
+	all, err := c.ListNetworkOfferings(ctx, "")
+	if err != nil {
+		return "", err
+	}
+	return resolve(all, ref, "network_offering", offeringKey)
+}
+
+// ResolveVPCOffering turns a VPC offering's name or id into its id.
+func (c *Client) ResolveVPCOffering(ctx context.Context, ref string) (string, error) {
+	all, err := c.ListVPCOfferings(ctx, "")
+	if err != nil {
+		return "", err
+	}
+	return resolve(all, ref, "vpc_offering", offeringKey)
 }

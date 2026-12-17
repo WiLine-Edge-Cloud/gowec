@@ -2,10 +2,7 @@ package wec
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 )
 
@@ -94,33 +91,9 @@ type CreateVolume struct {
 	SizeGB         int    `json:"size_gb,omitempty"`
 }
 
-// CreateVolume makes a detached data volume (postpaid accounts; a prepaid account is
-// refused with use_volume_plan). It can spend, so it needs an idempotency key.
+// CreateVolume makes a detached data volume. It spends, so it needs an idempotency key.
 func (c *Client) CreateVolume(ctx context.Context, body CreateVolume, idemKey string) (*JobAccepted, error) {
 	return c.machineAction(ctx, http.MethodPost, "/volumes", nil, body, idemKey)
-}
-
-// BuyVolume is the body of POST /volumes/plans: a data volume on a plan of
-// its own. QuotedTotal must be the term's price, or the call is refused with
-// plan_price_changed and the current one.
-type BuyVolume struct {
-	Name             string  `json:"name"`
-	ZoneID           string  `json:"zone_id"`
-	DiskOfferingID   string  `json:"disk_offering_id"`
-	SizeGB           int     `json:"size_gb,omitempty"`
-	TermMonths       int     `json:"term_months"`
-	AutoRenew        bool    `json:"auto_renew"`
-	VirtualMachineID string  `json:"virtual_machine_id,omitempty"`
-	QuotedTotal      float64 `json:"quoted_total"`
-}
-
-// BuyVolumePlan buys a volume's plan from the wallet, then makes the volume.
-// It waits for CloudStack; the answer (volume_id, charged, attached,
-// finishing, …) is the portal's, kept as sent.
-func (c *Client) BuyVolumePlan(ctx context.Context, body BuyVolume, idemKey string) (map[string]any, error) {
-	var out map[string]any
-	err := c.Do(ctx, http.MethodPost, "/volumes/plans", body, &out, &RequestOptions{IdempotencyKey: idemKey})
-	return out, err
 }
 
 // ResizeVolume grows a volume (id) to sizeGB or to another offering (id).
@@ -136,40 +109,7 @@ func (c *Client) ResizeVolume(ctx context.Context, volumeID string, sizeGB int, 
 	return c.machineAction(ctx, http.MethodPost, "/volumes/"+PathEscape(volumeID)+"/resize", nil, body, idemKey)
 }
 
-// DeleteVolume deletes a detached volume (id). A volume on a plan is refused
-// with use_volume_plan.
+// DeleteVolume deletes a detached volume (id).
 func (c *Client) DeleteVolume(ctx context.Context, volumeID string) (*JobAccepted, error) {
 	return c.machineAction(ctx, http.MethodDelete, "/volumes/"+PathEscape(volumeID), nil, nil, "")
-}
-
-// VolumeQuote is what a data volume of one size costs on a plan, per term.
-type VolumeQuote struct {
-	SizeGB         float64 `json:"size_gb"`
-	StorageGBMonth float64 `json:"storage_gb_month"`
-	Terms          []struct {
-		TermMonths int     `json:"term_months"`
-		Total      float64 `json:"total"`
-		Monthly    float64 `json:"monthly"`
-	} `json:"terms"`
-}
-
-// Total is the price of the term of the given length.
-func (q *VolumeQuote) Total(months int) (float64, error) {
-	for _, t := range q.Terms {
-		if t.TermMonths == months {
-			return t.Total, nil
-		}
-	}
-	return 0, fmt.Errorf("no %d-month term for this volume", months)
-}
-
-// QuoteVolumePlan prices a data volume on a plan: by its disk offering (id),
-// and its size for a custom-size offering.
-func (c *Client) QuoteVolumePlan(ctx context.Context, offeringID string, sizeGB int) (*VolumeQuote, error) {
-	q := url.Values{"disk_offering_id": {offeringID}}
-	if sizeGB > 0 {
-		q.Set("size_gb", strconv.Itoa(sizeGB))
-	}
-	var out VolumeQuote
-	return &out, c.get(ctx, "/volumes/quote", q, &out)
 }

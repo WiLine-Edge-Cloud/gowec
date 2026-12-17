@@ -22,8 +22,8 @@ type APIError struct {
 	RequestID string
 	Fields    []FieldError
 	// Extra holds the other keys the error carried, e.g. "available" names
-	// for an unknown_zone, "quoted_total" for launch_price_changed. It is nil
-	// when the answer wasn't in the API's error shape (a proxy's page).
+	// for an unknown_zone. It is nil when the answer wasn't in the API's
+	// error shape (a proxy's page).
 	Extra map[string]any
 }
 

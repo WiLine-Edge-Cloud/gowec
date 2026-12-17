@@ -113,9 +113,8 @@ func (c *Client) DeleteBackupSchedule(ctx context.Context, scheduleID string) er
 	return c.Do(ctx, http.MethodDelete, "/backup-schedules/"+PathEscape(scheduleID), nil, nil, nil)
 }
 
-// EnableBackups puts a machine (name or id) on a backup offering (id). On
-// prepaid it charges the wallet, so it needs an idempotency key; a machine on
-// a plan is refused with use_plan_addon.
+// EnableBackups puts a machine (name or id) on a backup offering (id). It
+// spends, so it needs an idempotency key.
 func (c *Client) EnableBackups(ctx context.Context, machine, offeringID, idemKey string) (*JobAccepted, error) {
 	return c.machineAction(ctx, http.MethodPost, machinePath(machine)+"/backup-offering", nil,
 		map[string]string{"backup_offering_id": offeringID}, idemKey)

@@ -49,6 +49,25 @@ type JobAccepted struct {
 	ResourceID string `json:"resource_id,omitempty"`
 }
 
+// DeployMachine is the body of POST /machines: a machine, billed
+// while it exists. Everything but the name is an id.
+type DeployMachine struct {
+	Name           string   `json:"name"`
+	ZoneID         string   `json:"zoneid"`
+	TemplateID     string   `json:"templateid"`
+	SizeID         string   `json:"serviceofferingid"`
+	NetworkID      string   `json:"networkids"`
+	DiskOfferingID string   `json:"overridediskofferingid"`
+	DiskGB         int      `json:"rootdisksize,omitempty"` // only with a custom-size offering
+	SSHKeys        []string `json:"keypairs,omitempty"`
+}
+
+// CreateMachine creates and starts a machine. It spends, so it needs an
+// idempotency key.
+func (c *Client) CreateMachine(ctx context.Context, body DeployMachine, idemKey string) (*JobAccepted, error) {
+	return c.machineAction(ctx, http.MethodPost, "/machines", nil, body, idemKey)
+}
+
 func machinePath(machine string) string { return "/machines/" + PathEscape(machine) }
 
 // ListMachines returns every machine matching opts.
@@ -100,8 +119,7 @@ func (c *Client) RenameMachine(ctx context.Context, machine, name string) (*JobA
 		map[string]string{"name": name}, "")
 }
 
-// DeleteMachine deletes a machine. A prepaid machine on a plan is refused
-// with use_plan_delete: delete its plan instead (DeletePlanNow).
+// DeleteMachine deletes a machine.
 func (c *Client) DeleteMachine(ctx context.Context, machine string) (*JobAccepted, error) {
 	return c.machineAction(ctx, http.MethodDelete, machinePath(machine), nil, nil, "")
 }

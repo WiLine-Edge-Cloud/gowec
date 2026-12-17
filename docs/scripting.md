@@ -39,11 +39,11 @@ gowec vm list --status running -q | while read id; do
 done
 
 gowec vm create --name ci-runner --zone princeton --template "Ubuntu 24.04 LTS" \
-  --size wa-gnp-1.1c-1gb --disk 20 --network Default-Subnet --max-price 7 -o json
+  --size wa-gnp-1.1c-1gb --disk 20 --network Default-Subnet --yes -o json
 ```
 
 - **Retries:** gowec retries rate limits (respecting `Retry-After`) and brief outages.
-- **Request cost:** use `-o json` in loops. The `vm list` table makes four API calls (VMs, plans, volumes, usage), while JSON makes one.
+- **Request cost:** use `-o json` in loops. The `vm list` table makes three API calls (VMs, volumes, usage), while JSON makes one.
 
 ## AI agents
 

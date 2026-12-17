@@ -114,7 +114,6 @@ func machineGetCmd(r *run) *cobra.Command {
 
 // machineDetail is one machine with everything the instances table shows.
 func machineDetail(v machineView) string {
-	now := time.Now()
 	pairs := [][2]string{
 		{"Name", ui.Bold.Render(v.Name) + " " + machineBadges(v.Machine)},
 		{"Status", ui.State(v.State)},
@@ -137,14 +136,7 @@ func machineDetail(v machineView) string {
 		backups = ui.Green.Render("✓") + " Daily" + ui.Dim.Render("  "+v.BackupOfferingName)
 	}
 	pairs = append(pairs, [2]string{"Backups", backups})
-	if v.plan != nil {
-		pairs = append(pairs,
-			[2]string{"Price", oneLine(machinePrice(v.plan))},
-			[2]string{"Renewal", oneLine(machineRenewal(v.plan, now))},
-			[2]string{"Plan", ui.Dim.Render(planID(*v.plan))},
-		)
-	}
-	pairs = append(pairs, [2]string{"Created", oneLine(created(v.Created, now))})
+	pairs = append(pairs, [2]string{"Created", oneLine(created(v.Created, time.Now()))})
 	if v.DeleteProtection {
 		pairs = append(pairs, [2]string{"Protected", "delete protection is on"})
 	}
@@ -283,7 +275,7 @@ func machineDeleteCmd(r *run) *cobra.Command {
 	return &cobra.Command{
 		Use:               "delete <vm>",
 		Aliases:           []string{"rm", "destroy"},
-		Short:             "Delete a VM (one on a plan goes with its plan)",
+		Short:             "Delete a VM and its root disk",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: machineArg(r),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -300,9 +292,6 @@ func machineDeleteCmd(r *run) *cobra.Command {
 				return err
 			}
 			accepted, err := c.DeleteMachine(cmd.Context(), m.ID)
-			if wec.IsCode(err, "use_plan_delete") {
-				return r.planDeleteHint(cmd, c, args[0], err)
-			}
 			if err != nil {
 				return err
 			}
@@ -312,151 +301,105 @@ func machineDeleteCmd(r *run) *cobra.Command {
 	}
 }
 
-// planDeleteHint explains a refusal to delete a machine that runs on a plan,
-// and names the plan to delete instead. It never deletes the plan itself:
-// that moves money, so it is the person's own command.
-func (r *run) planDeleteHint(cmd *cobra.Command, c *wec.Client, machine string, refusal error) error {
-	fmt.Fprintln(r.app.Err, ui.Warn(machine+" runs on a plan, so it is deleted with its plan."))
-	m, err := c.GetMachine(cmd.Context(), machine)
-	if err != nil {
-		return refusal
-	}
-	plans, err := c.ListPlans(cmd.Context())
-	if err != nil {
-		return refusal
-	}
-	for _, p := range plans {
-		if p.Ledger != nil && p.Ledger.VMID == m.ID && p.Ledger.PlanID != "" {
-			fmt.Fprintln(r.app.Err, "  "+ui.Accent.Render("→ ")+r.app.Refs("gowec plan delete-now "+p.Ledger.PlanID)+
-				ui.Dim.Render("   (its unused days go back to the wallet)"))
-			return errAborted
-		}
-	}
-	return refusal
-}
-
 func machineCreateCmd(r *run) *cobra.Command {
-	var body wec.LaunchMachine
-	var noAutoRenew bool
-	var maxPrice float64
+	var name, zone, template, sizeRef, networkRef, sshKey string
+	var diskGB int
 	cmd := &cobra.Command{
 		Use:     "create --name <name> --zone <zone> --template <os> --size <size> --disk <gb> --network <network>",
 		Aliases: []string{"launch", "new"},
-		Short:   "Launch a VM on a prepaid plan (charges the wallet)",
-		Long: "Launch a VM on a prepaid plan. gowec quotes the price first and asks before\n" +
-			"charging the wallet; in scripts, pass --yes, or --max-price to refuse anything dearer.",
+		Short:   "Create a VM and start it (it is billed while it exists)",
+		Long: "Create a VM and start it. gowec shows the size's price and asks first; in scripts,\n" +
+			"pass --yes.",
 		Example: "  gowec vm create --name web-1 --zone princeton --template \"Ubuntu 24.04 LTS\" \\\n" +
-			"    --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet --term 12 --backups",
+			"    --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if diskGB <= 0 {
+				return usagef("--disk must be a size in GB, more than 0")
+			}
 			c, err := r.client()
 			if err != nil {
 				return err
 			}
-			if body.TermMonths != 1 && body.TermMonths != 12 && body.TermMonths != 24 {
-				return usagef("--term must be 1, 12 or 24 months")
-			}
-			body.AutoRenew = !noAutoRenew
-
-			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
-			quote, err := c.QuotePlan(cmd.Context(), body.Size, body.DiskGB)
-			spin.Stop()
+			ctx := cmd.Context()
+			zoneID, err := c.ResolveZoneID(ctx, zone)
 			if err != nil {
 				return err
 			}
-			term, err := quote.Term(body.TermMonths)
+			templateID, err := c.ResolveTemplateID(ctx, template, zoneID)
 			if err != nil {
 				return err
 			}
-			if !term.Available {
-				return fmt.Errorf("the %d-month term isn't available for this size: %s", body.TermMonths, term.Reason)
+			size, err := c.FindSize(ctx, sizeRef, zoneID)
+			if err != nil {
+				return err
 			}
-			body.QuotedTotal = term.Total(body.Backups, body.PublicAddress)
-
-			if r.output == "table" && !r.quiet {
-				fmt.Fprint(r.app.Err, launchSummary(body, quote, term))
+			disk, err := c.FindRootDisk(ctx, diskGB, zoneID)
+			if err != nil {
+				return err
 			}
-			if maxPrice > 0 && body.QuotedTotal > maxPrice {
-				return fmt.Errorf("the price, %s, is above --max-price %s; nothing was charged",
-					money(body.QuotedTotal, quote.Currency), money(maxPrice, quote.Currency))
+			network, err := c.FindNetwork(ctx, networkRef)
+			if err != nil {
+				return err
 			}
-			if maxPrice <= 0 {
-				question := fmt.Sprintf("Launch %s and charge %s to the wallet?", body.Name,
-					money(body.QuotedTotal, quote.Currency))
-				if err := r.confirm(question, "launching charges the wallet"); err != nil {
+			body := wec.DeployMachine{Name: name, ZoneID: zoneID, TemplateID: templateID, SizeID: size.ID,
+				NetworkID: network.ID, DiskOfferingID: disk.ID}
+			if disk.CustomSize {
+				body.DiskGB = diskGB
+			}
+			if sshKey != "" {
+				key, err := c.FindSSHKey(ctx, sshKey)
+				if err != nil {
 					return err
 				}
+				body.SSHKeys = []string{key.Name}
 			}
 
-			accepted, err := c.CreateLaunch(cmd.Context(), body, r.idempotencyKey())
+			if !r.yes || (r.output == "table" && !r.quiet) { // whoever is asked sees the price
+				fmt.Fprint(r.app.Err, "\n"+ui.Pairs([][2]string{
+					{"VM", ui.Bold.Render(name)},
+					{"Size", size.Name},
+					{"Zone", zone},
+					{"System", template},
+					{"Disk", fmt.Sprintf("%d GB", diskGB)},
+					{"Network", network.Name},
+					{"Price", sizePrice(ctx, c, size.ID)},
+				})+"\n")
+			}
+			if err := r.confirm(fmt.Sprintf("Create %s? It is billed while it exists.", name), "creating a VM spends"); err != nil {
+				return err
+			}
+			accepted, err := c.CreateMachine(ctx, body, r.idempotencyKey())
 			if err != nil {
 				return err
 			}
 			r.app.ForgetNames()
-			if r.detach {
-				return r.show(accepted, []string{accepted.LaunchID}, func() string {
-					return ui.Success("Launching "+body.Name+" · launch "+accepted.LaunchID) + "\n" +
-						ui.Dim.Render(r.app.Refs("  follow it with: gowec launch wait "+accepted.LaunchID)) + "\n"
-				})
-			}
-			return r.followLaunch(cmd, c, accepted.LaunchID)
+			return r.waitJob(ctx, c, accepted, "Creating "+name, name+" is running")
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&body.Name, "name", "", "the VM's name (letters, digits, - and _)")
-	f.StringVar(&body.Zone, "zone", "", "zone name or id (gowec zone list)")
-	f.StringVar(&body.Template, "template", "", "operating system, name or id (gowec template list)")
-	f.StringVar(&body.Size, "size", "", "size name or id (gowec size list)")
-	f.IntVar(&body.DiskGB, "disk", 0, "root disk in GB, one of gowec disk list")
-	f.StringVar(&body.Network, "network", "", "network name or id")
-	f.IntVar(&body.TermMonths, "term", 1, "the plan's term in months: 1, 12 or 24")
-	f.BoolVar(&body.Backups, "backups", false, "daily backups at 03:00 UTC, the last 2 kept")
-	f.BoolVar(&body.PublicAddress, "public-address", false, "a new public address on the VM's network")
-	f.StringVar(&body.SSHKey, "ssh-key", "", "a registered SSH key's name (gowec ssh-key list)")
-	f.BoolVar(&noAutoRenew, "no-auto-renew", false, "end the plan at its term instead of renewing it")
-	f.Float64Var(&maxPrice, "max-price", 0, "launch without asking if the price is at most this; refuse otherwise")
+	f.StringVar(&name, "name", "", "the VM's name (letters, digits, - and _)")
+	f.StringVar(&zone, "zone", "", "zone name or id (gowec zone list)")
+	f.StringVar(&template, "template", "", "operating system, name or id (gowec template list)")
+	f.StringVar(&sizeRef, "size", "", "size name or id (gowec size list)")
+	f.IntVar(&diskGB, "disk", 0, "root disk in GB (gowec disk list)")
+	f.StringVar(&networkRef, "network", "", "network name or id")
+	f.StringVar(&sshKey, "ssh-key", "", "a registered SSH key's name (gowec ssh-key list)")
 	for _, name := range []string{"name", "zone", "template", "size", "disk", "network"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
-	_ = cmd.RegisterFlagCompletionFunc("term", fixed("1", "12", "24"))
 	return cmd
 }
 
-func sizeLabel(size, service string) string {
-	if service == "" || strings.EqualFold(service, size) {
-		return size
+// sizePrice is what a size (id) costs a month, or that it can't be read.
+func sizePrice(ctx context.Context, c *wec.Client, sizeID string) string {
+	prices, err := c.ListPrices(ctx)
+	if err == nil {
+		for _, p := range prices {
+			if p.Offering.ID == sizeID && p.PricePerMonth != nil {
+				return money(*p.PricePerMonth, "") + " a month for the size; the disk is billed too"
+			}
+		}
 	}
-	return size + "  " + ui.Dim.Render(service)
-}
-
-func launchSummary(body wec.LaunchMachine, quote *wec.PlanQuote, term *wec.QuoteTerm) string {
-	months := "1 month"
-	if body.TermMonths > 1 {
-		months = fmt.Sprintf("%d months", body.TermMonths)
-	}
-	pairs := [][2]string{
-		{"VM", ui.Bold.Render(body.Name)},
-		{"Size", sizeLabel(body.Size, quote.ServiceName)},
-		{"Zone", body.Zone},
-		{"System", body.Template},
-		{"Disk", fmt.Sprintf("%d GB", body.DiskGB)},
-		{"Term", months},
-	}
-	var extras []string
-	if body.Backups {
-		extras = append(extras, fmt.Sprintf("backups %s", money(term.AddonPrices["backup"], quote.Currency)))
-	}
-	if body.PublicAddress {
-		extras = append(extras, fmt.Sprintf("public address %s", money(term.AddonPrices["ip_address"], quote.Currency)))
-	}
-	if len(extras) > 0 {
-		pairs = append(pairs, [2]string{"Add-ons", strings.Join(extras, ", ")})
-	}
-	total := ui.Bold.Render(money(body.QuotedTotal, quote.Currency))
-	if body.TermMonths > 1 {
-		total += ui.Dim.Render(fmt.Sprintf("  (%s a month)",
-			money(body.QuotedTotal/float64(body.TermMonths), quote.Currency)))
-	}
-	pairs = append(pairs, [2]string{"Total", total})
-	return "\n" + ui.Pairs(pairs) + "\n"
+	return "not available"
 }

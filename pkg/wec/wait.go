@@ -44,22 +44,6 @@ func (c *Client) WaitJob(ctx context.Context, jobID string, onTick func(*Job)) (
 	return job, err
 }
 
-// WaitLaunch follows a prepaid launch until it succeeds or fails.
-func (c *Client) WaitLaunch(ctx context.Context, launchID string, onTick func(*Launch)) (*Launch, error) {
-	var launch *Launch
-	err := poll(ctx, c, func() (bool, error) {
-		var err error
-		if launch, err = c.GetLaunch(ctx, launchID); err != nil {
-			return false, err
-		}
-		if onTick != nil {
-			onTick(launch)
-		}
-		return launch.Done(), nil
-	})
-	return launch, err
-}
-
 // WaitOperation follows an operation until it succeeds or fails. One that
 // already finished in its request (no id) is returned as it is.
 func (c *Client) WaitOperation(ctx context.Context, op *Operation, onTick func(*Operation)) (*Operation, error) {

@@ -202,7 +202,7 @@ func backupEnableCmd(r *run) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:               "enable <vm> [--offering <offering>]",
 		Aliases:           []string{"on"},
-		Short:             "Turn a VM's backups on (prepaid: charges the wallet a month of backups, priced first)",
+		Short:             "Turn a VM's backups on (they are billed while they are on)",
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: machineArg(r),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -218,20 +218,12 @@ func backupEnableCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			spin := ui.StartSpinner(r.app.Err, r.tty(), "Pricing…")
-			quote, err := c.QuoteBackups(cmd.Context(), m.ID)
-			spin.Stop()
-			if err != nil {
-				r.planAddonHint(err, m.Name, "backups", "backups are")
-				return err
-			}
-			if err := r.confirm(fmt.Sprintf("Turn backups on for %s (%s)?%s", m.Name, o.Name, chargeNote(quote)),
-				"turning backups on can charge the wallet"); err != nil {
+			if err := r.confirm(fmt.Sprintf("Turn backups on for %s (%s)? They are billed while they are on.", m.Name, o.Name),
+				"backups are billed"); err != nil {
 				return err
 			}
 			accepted, err := c.EnableBackups(cmd.Context(), m.ID, o.ID, r.idempotencyKey())
 			if err != nil {
-				r.planAddonHint(err, m.Name, "backups", "backups are")
 				return err
 			}
 			return r.waitJob(cmd.Context(), c, accepted, "Turning backups on for "+m.Name, m.Name+" is backed up on "+o.Name)
