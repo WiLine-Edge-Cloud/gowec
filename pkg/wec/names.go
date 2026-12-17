@@ -21,7 +21,9 @@ func resolve[T any](items []T, want, kind string, key func(T) (id, name string))
 	var names, matches []string
 	for _, item := range items {
 		id, name := key(item)
-		names = append(names, name)
+		if name != "" {
+			names = append(names, name)
+		}
 		if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(want)) {
 			matches = append(matches, id)
 		}

@@ -183,20 +183,41 @@ func (r *run) waitJob(ctx context.Context, c *wec.Client, accepted *wec.JobAccep
 				ui.Dim.Render(r.app.Refs("  follow it with: gowec job wait "+accepted.JobID)) + "\n"
 		})
 	}
+	job, err := r.followJob(ctx, c, accepted, doing)
+	if err != nil {
+		return err
+	}
+	return r.show(job, []string{job.ResourceID}, func() string { return ui.Success(done) + "\n" })
+}
+
+// followJob waits for a job, even with --detach, and returns a failed one as
+// an error. Some finished jobs don't say what they made; the first answer does.
+func (r *run) followJob(ctx context.Context, c *wec.Client, accepted *wec.JobAccepted, doing string) (*wec.Job, error) {
 	spin := ui.StartSpinner(r.app.Err, r.tty(), doing+"…")
 	job, err := c.WaitJob(ctx, accepted.JobID, nil)
 	spin.Stop()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if job.Status == "failed" {
-		code := ""
-		if job.ErrorCode != nil {
-			code = fmt.Sprintf(" (WEC error %d)", *job.ErrorCode)
-		}
-		return fmt.Errorf("%s failed%s; the account's events have the details · job %s", doing, code, job.JobID)
+		return nil, fmt.Errorf("%s failed: %s · job %s", doing, jobError(job), job.JobID)
 	}
-	return r.show(job, []string{job.ResourceID}, func() string { return ui.Success(done) + "\n" })
+	if job.ResourceID == "" {
+		job.ResourceID = accepted.ResourceID
+	}
+	return job, nil
+}
+
+// jobError says why a job failed, with the code to quote to support.
+func jobError(job *wec.Job) string {
+	why := job.ErrorMessage
+	if why == "" {
+		why = "no reason given"
+	}
+	if job.ErrorCode != nil {
+		why += fmt.Sprintf(" (WEC error %d)", *job.ErrorCode)
+	}
+	return why
 }
 
 func (r *run) idempotencyKey() string { return "gowec-" + uuid.NewString() }

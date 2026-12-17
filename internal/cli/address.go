@@ -90,14 +90,9 @@ func addressAllocateCmd(r *run) *cobra.Command {
 				return r.waitNet(ctx, c, accepted, "Allocating an address in "+v.Name, "Allocated an address in "+v.Name)
 			}
 			// Followed here rather than with waitJob, to show the new IP.
-			spin = ui.StartSpinner(r.app.Err, r.tty(), "Allocating an address in "+v.Name+"…")
-			job, err := c.WaitJob(ctx, accepted.JobID, nil)
-			spin.Stop()
+			job, err := r.followJob(ctx, c, accepted, "Allocating an address in "+v.Name)
 			if err != nil {
 				return err
-			}
-			if job.Status == "failed" {
-				return fmt.Errorf("allocating an address in %s failed; the account's events have the details · job %s", v.Name, job.JobID)
 			}
 			a, err := c.FindAddress(ctx, job.ResourceID)
 			if err != nil {

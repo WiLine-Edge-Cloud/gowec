@@ -11,6 +11,7 @@ type Job struct {
 	ResourceID   string `json:"resource_id,omitempty"`
 	Created      string `json:"created,omitempty"`
 	ErrorCode    *int   `json:"error_code,omitempty"`
+	ErrorMessage string `json:"error_message,omitempty"`
 }
 
 // GetJob reads a job's state.

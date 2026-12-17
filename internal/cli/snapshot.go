@@ -208,11 +208,23 @@ func snapshotCreateCmd(r *run) *cobra.Command {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.waitJob(cmd.Context(), c, accepted, "Snapshotting "+args[0], args[0]+" is snapshotted")
+			return r.waitJob(cmd.Context(), c, accepted, "Snapshotting "+args[0], snapshotted(args[0], name, accepted))
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the snapshot's name (WEC picks one otherwise)")
 	return cmd
+}
+
+// snapshotted names the snapshot a create made: by name, or by its id when
+// WEC picked the name.
+func snapshotted(what, name string, accepted *wec.JobAccepted) string {
+	if name == "" {
+		name = accepted.ResourceID
+	}
+	if name == "" {
+		return what + " is snapshotted"
+	}
+	return what + " is snapshotted as " + name
 }
 
 func machineSnapshotListCmd(r *run) *cobra.Command {
@@ -298,7 +310,7 @@ func machineSnapshotCreateCmd(r *run) *cobra.Command {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.waitJob(cmd.Context(), c, accepted, "Snapshotting "+m.Name, m.Name+" is snapshotted")
+			return r.waitJob(cmd.Context(), c, accepted, "Snapshotting "+m.Name, snapshotted(m.Name, body.Name, accepted))
 		},
 	}
 	cmd.Flags().StringVar(&body.Name, "name", "", "the snapshot's name")

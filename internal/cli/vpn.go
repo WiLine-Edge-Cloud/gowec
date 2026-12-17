@@ -238,16 +238,8 @@ func (r *run) waitStep(ctx context.Context, c *wec.Client, accepted *wec.JobAcce
 	if accepted.JobID == "" {
 		return nil
 	}
-	spin := ui.StartSpinner(r.app.Err, r.tty(), doing+"…")
-	job, err := c.WaitJob(ctx, accepted.JobID, nil)
-	spin.Stop()
-	if err != nil {
-		return err
-	}
-	if job.Status == "failed" {
-		return fmt.Errorf("%s failed; the account's events have the details · job %s", doing, job.JobID)
-	}
-	return nil
+	_, err := r.followJob(ctx, c, accepted, doing)
+	return err
 }
 
 func vpnConnectCmd(r *run) *cobra.Command {

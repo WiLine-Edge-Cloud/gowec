@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // Volume is a disk: a machine's root disk or a data volume.
@@ -24,6 +25,9 @@ type Volume struct {
 	Created          string  `json:"created,omitempty"`
 }
 
+// IsBoot reports whether the volume is a machine's boot disk.
+func (v Volume) IsBoot() bool { return strings.EqualFold(v.Type, "root") }
+
 // ListVolumes returns every volume matching opts.
 func (c *Client) ListVolumes(ctx context.Context, opts ListOptions) ([]Volume, error) {
 	return listAll[Volume](ctx, c, "/volumes", opts)
@@ -40,17 +44,23 @@ func (c *Client) ResolveVolumeID(ctx context.Context, volume string) (string, er
 	if IsID(volume) {
 		return volume, nil
 	}
-	vols, err := c.ListVolumes(ctx, ListOptions{Name: volume})
+	// All of them, not only this name: an unknown one is answered with the rest.
+	vols, err := c.ListVolumes(ctx, ListOptions{})
 	if err != nil {
 		return "", err
 	}
 	return resolve(vols, volume, "volume", func(v Volume) (string, string) { return v.ID, v.Name })
 }
 
-// AttachVolume attaches a volume (id) to a machine (id).
-func (c *Client) AttachVolume(ctx context.Context, volumeID, machineID string) (*JobAccepted, error) {
-	return c.machineAction(ctx, http.MethodPost, "/volumes/"+PathEscape(volumeID)+"/attach", nil,
-		map[string]string{"machine_id": machineID}, "")
+// AttachVolume attaches a volume (id) to a machine (id): as a data disk, or,
+// on a stopped machine that has none, as its boot disk. An API from before
+// as_boot_disk ignores it and attaches a data disk; the volume's Type tells.
+func (c *Client) AttachVolume(ctx context.Context, volumeID, machineID string, asBootDisk bool) (*JobAccepted, error) {
+	body := map[string]any{"machine_id": machineID}
+	if asBootDisk {
+		body["as_boot_disk"] = true
+	}
+	return c.machineAction(ctx, http.MethodPost, "/volumes/"+PathEscape(volumeID)+"/attach", nil, body, "")
 }
 
 // DetachVolume detaches a volume (id) from its machine.

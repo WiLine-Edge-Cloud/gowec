@@ -59,7 +59,7 @@ func (c *Client) ResolveBackupID(ctx context.Context, backup string) (string, er
 	if IsID(backup) {
 		return backup, nil
 	}
-	backups, err := c.ListBackups(ctx, "", ListOptions{Name: backup})
+	backups, err := c.ListBackups(ctx, "", ListOptions{})
 	if err != nil {
 		return "", err
 	}
