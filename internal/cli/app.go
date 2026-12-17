@@ -99,11 +99,23 @@ var errAborted = errors.New("cancelled, nothing was changed")
 func (r *run) active() config.Active { return r.app.Cfg.Resolve(r.context) }
 
 func (r *run) client() (*wec.Client, error) {
+	if name := r.app.Cfg.Unknown(r.context); name != "" {
+		return nil, unknownContext(r.app.Cfg, name)
+	}
 	active := r.active()
 	if active.Token == "" {
 		return nil, usagef("not logged in: run gowec auth login")
 	}
 	return wec.New(active.APIURL, active.Token, "gowec/"+r.app.Version), nil
+}
+
+// unknownContext is the error for a context that isn't saved.
+func unknownContext(cfg *config.Config, name string) error {
+	saved := "none is saved"
+	if names := cfg.Names(); len(names) > 0 {
+		saved = "the saved ones are " + strings.Join(names, ", ")
+	}
+	return usagef("no context %q: %s. Create it with gowec auth login --context %s", name, saved, name)
 }
 
 // tty reports whether progress may be drawn: a terminal and a table output.
