@@ -52,8 +52,12 @@ func ticketID(cmd *cobra.Command, c *wec.Client, arg string) (int, error) {
 			return t.ID, nil
 		}
 	}
+	id, err := strconv.Atoi(arg)
+	if err != nil {
+		return 0, usagef("%s isn't a ticket number or id", arg)
+	}
 	for _, t := range tickets {
-		if strconv.Itoa(t.ID) == arg {
+		if t.ID == id {
 			return t.ID, nil
 		}
 	}
@@ -163,8 +167,9 @@ func ticketCreateCmd(r *run) *cobra.Command {
 				return err
 			}
 			return r.show(t, []string{strconv.Itoa(t.ID)}, func() string {
+				// By number: another ticket's number can equal this one's id.
 				return ui.Success(fmt.Sprintf("Opened ticket %s · id %d", t.Number, t.ID)) + "\n" +
-					ui.Dim.Render(r.app.Refs(fmt.Sprintf("  follow it with: gowec ticket get %d", t.ID))) + "\n"
+					ui.Dim.Render(r.app.Refs("  follow it with: gowec ticket get "+t.Number)) + "\n"
 			})
 		},
 	}

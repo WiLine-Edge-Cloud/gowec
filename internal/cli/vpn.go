@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -210,26 +212,24 @@ func (o *officeFlags) psk(r *run) (string, error) {
 	return strings.TrimSpace(key), err
 }
 
-// createOffice saves the office the flags describe and waits for it.
-func (o *officeFlags) createOffice(ctx context.Context, r *run, c *wec.Client) (string, error) {
+// createOffice saves the office the flags describe and waits for it. An error
+// after the API accepted the office comes with the accepted job.
+func (o *officeFlags) createOffice(ctx context.Context, r *run, c *wec.Client) (*wec.JobAccepted, error) {
 	if o.body.Gateway == "" || len(o.body.CIDRList) == 0 {
-		return "", usagef("an office needs --peer and --ranges")
+		return nil, usagef("an office needs --peer and --ranges")
 	}
 	key, err := o.psk(r)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	body := o.body
 	body.IPsecPSK = key
 	accepted, err := c.CreateVPNOffice(ctx, body, r.idempotencyKey())
 	if err != nil {
-		return "", err
-	}
-	if err := r.waitStep(ctx, c, accepted, "Saving the office"); err != nil {
-		return "", err
+		return nil, err
 	}
 	r.app.ForgetNames()
-	return accepted.ResourceID, nil
+	return accepted, r.waitStep(ctx, c, accepted, "Saving the office")
 }
 
 // waitStep follows a job that a later step depends on, so it waits even
@@ -240,6 +240,52 @@ func (r *run) waitStep(ctx context.Context, c *wec.Client, accepted *wec.JobAcce
 	}
 	_, err := r.followJob(ctx, c, accepted, doing)
 	return err
+}
+
+// undoTimeout bounds how long a command takes back what it made.
+const undoTimeout = 3 * time.Minute
+
+// undoConnect takes back what a vpn connect that can't finish made, newest
+// first: the API removes neither a VPN nor an office with a connection. Nil is
+// what it didn't make. It runs even when Ctrl-C is what stopped the command.
+func (r *run) undoConnect(ctx context.Context, c *wec.Client, v *wec.VPC, office, enabled, connected *wec.JobAccepted) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), undoTimeout)
+	defer cancel()
+	remove := func(doing, left string, call func() (*wec.JobAccepted, error)) {
+		accepted, err := call()
+		if err == nil {
+			err = r.waitStep(ctx, c, accepted, doing)
+		}
+		if err != nil {
+			fmt.Fprintln(r.app.Err, ui.Warn(r.app.Refs(left)))
+		}
+	}
+	if connected != nil && connected.ResourceID != "" { // a failed connection stays, in Error
+		remove("Removing the failed connection",
+			"The failed connection is still there. Remove it with: gowec vpn disconnect "+shellArg(v.Name)+" "+connected.ResourceID,
+			func() (*wec.JobAccepted, error) { return c.DeleteVPNConnection(ctx, v.ID, connected.ResourceID) })
+	}
+	if wasMade(ctx, c, enabled) {
+		remove("Turning the VPN on "+v.Name+" off again",
+			v.Name+"'s VPN is still on. Turn it off with: gowec vpn disable "+shellArg(v.Name),
+			func() (*wec.JobAccepted, error) { return c.DisableVPN(ctx, v.ID) })
+	}
+	if wasMade(ctx, c, office) {
+		remove("Removing the office",
+			"The new office is still saved. Remove it with: gowec vpn office delete "+office.ResourceID,
+			func() (*wec.JobAccepted, error) { return c.DeleteVPNOffice(ctx, office.ResourceID) })
+		r.app.ForgetNames()
+	}
+}
+
+// wasMade waits for an accepted job to end and reports whether it made
+// anything. One that can't be read counts as made.
+func wasMade(ctx context.Context, c *wec.Client, accepted *wec.JobAccepted) bool {
+	if accepted == nil || accepted.JobID == "" {
+		return accepted != nil
+	}
+	job, err := c.WaitJob(ctx, accepted.JobID, nil)
+	return err != nil || job.Status != "failed"
 }
 
 func vpnConnectCmd(r *run) *cobra.Command {
@@ -283,51 +329,48 @@ func vpnConnectCmd(r *run) *cobra.Command {
 			}
 			// The office first: its key may be missing, or the API may refuse it,
 			// and the VPC must not be left with a VPN it didn't have.
-			newOffice, enabled := false, false
+			var newOffice, enabled, connected *wec.JobAccepted // what this run made
+			undo := func() {
+				r.undoConnect(ctx, c, v, newOffice, enabled, connected)
+			}
 			if officeID == "" {
-				if officeID, err = of.createOffice(ctx, r, c); err != nil {
+				if newOffice, err = of.createOffice(ctx, r, c); err != nil {
+					undo()
 					return err
 				}
-				newOffice = true
-			}
-			undo := func() {
-				if enabled {
-					accepted, err := c.DisableVPN(ctx, v.ID)
-					if err == nil {
-						err = r.waitStep(ctx, c, accepted, "Turning the VPN on "+v.Name+" off again")
-					}
-					if err != nil {
-						fmt.Fprintln(r.app.Err, ui.Warn(v.Name+"'s VPN is still on. Turn it off with: "+r.app.Refs("gowec vpn disable "+v.Name)))
-					}
-				}
-				if newOffice {
-					accepted, err := c.DeleteVPNOffice(ctx, officeID)
-					if err == nil {
-						err = r.waitStep(ctx, c, accepted, "Removing the office")
-					}
-					if err != nil {
-						fmt.Fprintln(r.app.Err, ui.Warn("The new office is still saved. Remove it with: "+r.app.Refs("gowec vpn office delete "+officeID)))
-					}
-					r.app.ForgetNames()
-				}
+				officeID = newOffice.ResourceID
 			}
 			if vpn.Gateway == nil {
 				accepted, err := c.EnableVPN(ctx, v.ID, r.idempotencyKey())
 				if err == nil {
+					enabled = accepted
 					err = r.waitStep(ctx, c, accepted, "Enabling the VPN on "+v.Name)
 				}
 				if err != nil {
 					undo()
 					return err
 				}
-				enabled = true
 			}
 			accepted, err := c.ConnectVPN(ctx, v.ID, officeID, passive, r.idempotencyKey())
 			if err != nil {
 				undo()
 				return err
 			}
-			return r.waitNet(ctx, c, accepted, "Connecting "+v.Name, v.Name+" is connected · check it with gowec vpn get "+v.Name)
+			connected = accepted
+			doing, done := "Connecting "+v.Name, v.Name+" is connected · check it with gowec vpn get "+v.Name
+			if r.detach || connected.JobID == "" {
+				return r.waitNet(ctx, c, connected, doing, done)
+			}
+			job, err := r.followJob(ctx, c, connected, doing)
+			if errors.As(err, new(*jobFailedError)) {
+				undo()
+				return err
+			}
+			if err != nil { // the wait stopped, not the job
+				fmt.Fprintln(r.app.Err, ui.Warn("The connection may still be on its way. Check it with: "+r.app.Refs("gowec vpn get "+shellArg(v.Name))))
+				return err
+			}
+			return r.show(job, []string{job.ResourceID}, func() string { return ui.Success(done) + "\n" })
 		},
 	}
 	f := cmd.Flags()
