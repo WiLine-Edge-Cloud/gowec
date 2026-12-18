@@ -1,6 +1,6 @@
 ---
 name: gowec
-description: Manage a WEC cloud account with the gowec CLI - VMs, volumes, snapshots, backups, VPCs, networks, public addresses, load balancers, firewall ACLs and security groups, site-to-site VPN, SSH keys and support tickets. Use for listing or inspecting WEC resources, starting, stopping or resizing a VM, pricing a VM size, opening a port, opening a support ticket, and before anything that costs money or deletes on WEC.
+description: Manage a WEC cloud account with the gowec CLI - VMs, volumes, snapshots, backups, VPCs, networks, public addresses, firewall ACLs and security groups, site-to-site VPN, SSH keys and support tickets. Use for listing or inspecting WEC resources, starting, stopping or resizing a VM, pricing a VM size, opening a port, opening a support ticket, and before anything that costs money or deletes on WEC.
 ---
 
 # gowec
@@ -31,7 +31,6 @@ and `vm list` makes one API call instead of three. `-q` prints ids only.
     gowec vpc list
     gowec network list
     gowec address list
-    gowec lb list --vpc <vpc>
     gowec firewall acl list
     gowec firewall acl rules <acl>
     gowec ticket list
@@ -50,7 +49,6 @@ WEC bills what exists, for as long as it exists. These commands add to the bill 
 - `vm create` and `vm resize`
 - `volume create` and `volume resize`
 - `address allocate`
-- `lb create`
 - `backup enable`
 - every `delete`, `release`, `restore` and `revert`
 
