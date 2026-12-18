@@ -178,9 +178,9 @@ func addressAttachCmd(r *run) *cobra.Command {
 	return cmd
 }
 
-// natNetwork is the network static NAT forwards to: the one asked for, or,
-// for a machine on several networks, its only one in the address's VPC.
-// Empty leaves the choice to the cloud.
+// natNetwork is the network static NAT forwards to: the one asked for, or the
+// machine's only one in the address's VPC. The API needs it even when the
+// machine is on a single network. Empty leaves the choice to the API.
 func natNetwork(ctx context.Context, c *wec.Client, a *wec.Address, m *wec.Machine, network string) (string, error) {
 	if network != "" {
 		n, err := c.FindNetwork(ctx, network)
@@ -189,7 +189,7 @@ func natNetwork(ctx context.Context, c *wec.Client, a *wec.Address, m *wec.Machi
 		}
 		return n.ID, nil
 	}
-	if len(m.Addresses) < 2 || a.VPCID == "" {
+	if a.VPCID == "" {
 		return "", nil
 	}
 	networks, err := c.ListNetworks(ctx, wec.ListOptions{})
