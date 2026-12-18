@@ -257,15 +257,34 @@ func TestSpend_OtherPaidCommands(t *testing.T) {
 	}
 }
 
-// A load balancer reserves an address, which is billed: it asks too.
-func TestSpend_LBCreateWithoutYesSendsNothing(t *testing.T) {
-	a := spendWorld(t)
-	a.on("GET", "/load-balancers", list())
-	a.on("POST", "/load-balancers", accepted(jobID, "lb-9"))
-	r := gowec(t, a, "lb", "create", "web", "--vpc", "my-vpc", "--subnet", "my-network", "--listener", "80:8080")
+// A load balancer reserves an address, which is billed, so lb create follows
+// the same rule. It answers with an operation, and -d stops there.
+func TestSpend_LBCreate(t *testing.T) {
+	create := []string{"lb", "create", "web", "--vpc", "my-vpc", "--subnet", "my-network", "--listener", "80:8080"}
+	path := "/vpcs/" + vpcID + "/load-balancers"
+	world := func() *api {
+		a := spendWorld(t)
+		a.on("POST", "/vpcs/{id}/load-balancers", status(202, map[string]any{
+			"load_balancer_id": "lb-9", "operation": map[string]any{"operation_id": "op-9", "status": "pending"}}))
+		return a
+	}
+	a := world()
+	r := gowec(t, a, create...)
 	wantCode(t, r, 2)
 	wantNoWrites(t, a)
 	wantIn(t, r.Err, "stderr", "--yes")
+	onlyPostpaid(t, a)
+
+	a = world()
+	r = gowec(t, a, append(create, "--yes", "-d")...)
+	wantCode(t, r, 0)
+	w := a.writes()
+	if len(w) != 1 || w[0].Method != "POST" || w[0].Path != path {
+		t.Fatalf("want one POST %s, got %v (unrouted: %v)", path, w, a.unrouted())
+	}
+	if w[0].IdemKey == "" {
+		t.Errorf("the paid call carries no Idempotency-Key")
+	}
 	onlyPostpaid(t, a)
 }
 
