@@ -61,8 +61,7 @@ func (c *Client) SetVPCSourceNAT(ctx context.Context, vpcID, ip string) (*JobAcc
 	return c.machineAction(ctx, http.MethodPost, vpcPath(vpcID)+"/source-nat", nil, map[string]string{"ip_address": ip}, "")
 }
 
-// DeleteVPC deletes a VPC (id) and its addresses. One holding a plan's
-// address is refused with plan_addon_locked.
+// DeleteVPC deletes a VPC (id) and its addresses.
 func (c *Client) DeleteVPC(ctx context.Context, vpcID string) (*JobAccepted, error) {
 	return c.machineAction(ctx, http.MethodDelete, vpcPath(vpcID), nil, nil, "")
 }

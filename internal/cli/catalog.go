@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -46,53 +45,4 @@ func priceCell(v *float64) string {
 		return ""
 	}
 	return money(*v, "")
-}
-
-func bundleCmd(r *run) *cobra.Command {
-	var zone string
-	list := listCmd(r, "List VM bundles for sale",
-		func(cmd *cobra.Command, c *wec.Client) ([]wec.Bundle, error) {
-			city, err := bundleCity(cmd, c, zone)
-			if err != nil {
-				return nil, err
-			}
-			return c.ListBundles(cmd.Context(), city)
-		},
-		[]string{"NAME", "TERM", "PRICE", "SIZE", "DISK", "CITY", "ADD-ONS", "ID"},
-		func(b wec.Bundle) []string {
-			var addons []string
-			for _, a := range b.Addons {
-				label := map[string]string{"backup": "backups", "ip_address": "address"}[a.Type]
-				if label == "" {
-					label = a.Type
-				}
-				if a.Price != nil {
-					label += " +" + money(*a.Price, "")
-				}
-				addons = append(addons, label)
-			}
-			return []string{b.Name, fmt.Sprintf("%d mo", b.TermMonths), dash(priceCell(b.PackagePrice)),
-				fmt.Sprintf("%dc · %s", b.CPUCount, memory(b.MemoryMB)), fmt.Sprintf("%g GB", b.RootDiskGB),
-				zoneName(b.City), dash(strings.Join(addons, ", ")), ui.Dim.Render(b.ID)}
-		},
-		func(b wec.Bundle) string { return b.ID })
-	list.Flags().StringVar(&zone, "zone", "", "only this zone's bundles (name or id)")
-	return group("bundle", "VM bundles for sale", []string{"bundles"}, list)
-}
-
-// bundleCity is the city bundles are sold in for a zone: its name, lowercased.
-func bundleCity(cmd *cobra.Command, c *wec.Client, zone string) (string, error) {
-	if zone == "" {
-		return "", nil
-	}
-	zones, err := c.ListZones(cmd.Context())
-	if err != nil {
-		return "", err
-	}
-	for _, z := range zones {
-		if z.ID == zone || strings.EqualFold(z.Name, zone) {
-			return strings.ToLower(z.Name), nil
-		}
-	}
-	return "", usagef("no zone is named %s: see gowec zone list", zone)
 }

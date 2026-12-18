@@ -29,6 +29,7 @@ func main() {
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	context.AfterFunc(ctx, stop) // a second Ctrl-C quits at once
 	err = cli.Execute(ctx, app, os.Args[1:])
 	stop()
 	os.Exit(cli.HandleError(os.Stderr, err))

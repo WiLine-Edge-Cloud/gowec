@@ -198,53 +198,6 @@ func expandHome(path string) string {
 	return path
 }
 
-func walletCmd(r *run) *cobra.Command {
-	show := &cobra.Command{
-		Use:   "show",
-		Short: "Show the wallet's balance",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			c, err := r.client()
-			if err != nil {
-				return err
-			}
-			w, err := c.GetWallet(cmd.Context())
-			if err != nil {
-				return err
-			}
-			return r.show(w, nil, func() string {
-				auto := ui.Dim.Render("off")
-				if w.AutoTopupEnabled && w.AutoTopupThreshold != nil && w.AutoTopupAmount != nil {
-					auto = fmt.Sprintf("refill to %s below %s", money(*w.AutoTopupAmount, ""), money(*w.AutoTopupThreshold, ""))
-				}
-				return ui.Pairs([][2]string{
-					{"Balance", ui.Bold.Render(money(w.CurrentBalance, ""))},
-					{"Added", money(w.TotalEarned, "")},
-					{"Spent", money(w.TotalUsed, "")},
-					{"Auto top-up", auto},
-				})
-			})
-		},
-	}
-	var limit int
-	tx := listCmd(r, "List the wallet's latest movements",
-		func(cmd *cobra.Command, c *wec.Client) ([]wec.WalletTransaction, error) {
-			return c.ListWalletTransactions(cmd.Context(), limit)
-		},
-		[]string{"DATE", "TYPE", "AMOUNT", "BALANCE", "DESCRIPTION"},
-		func(t wec.WalletTransaction) []string {
-			amount := money(t.Amount, "")
-			if t.TransactionType == "used" {
-				amount = "-" + amount
-			}
-			return []string{day(t.CreatedAt), t.TransactionType, amount, money(t.BalanceAfter, ""), ui.Dim.Render(clip(t.Description, 64))}
-		},
-		func(t wec.WalletTransaction) string { return t.ID })
-	tx.Use, tx.Aliases = "transactions", []string{"tx", "history"}
-	tx.Flags().IntVar(&limit, "limit", 20, "how many, 1 to 100")
-	return group("wallet", "The prepaid wallet", nil, show, tx)
-}
-
 // clip shortens s to n characters for a table cell.
 func clip(s string, n int) string {
 	if r := []rune(s); len(r) > n {

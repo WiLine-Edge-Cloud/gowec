@@ -36,7 +36,7 @@ func (c *Client) FindAddress(ctx context.Context, address string) (*Address, err
 func addressPath(addressID string) string { return "/addresses/" + PathEscape(addressID) }
 
 // AllocateAddress takes a new public address in a VPC (id), for a machine
-// (id, optional). It can charge the wallet, so it needs an idempotency key.
+// (id, optional). It spends, so it needs an idempotency key.
 func (c *Client) AllocateAddress(ctx context.Context, vpcID, machineID, idemKey string) (*JobAccepted, error) {
 	body := map[string]string{"vpc_id": vpcID}
 	if machineID != "" {

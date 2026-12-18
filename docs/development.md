@@ -34,8 +34,8 @@ make dist     # a release build of every platform in dist/ (needs goreleaser); u
    - `r.idempotencyKey` for paid calls;
    - `r.completeNames` for tab completion;
    - `ui.Table`, `ui.RowTable` and `ui.Pairs` for tables and detail views.
-3. Follow the rules in [Spending and deleting](spending.md) for anything that charges or destroys.
-4. Try it on a test account before anything that charges.
+3. Follow the rules in [Spending and deleting](spending.md) for anything that spends or destroys.
+4. Try it on a test account before anything that costs money.
 
 gowec uses only the public API. A feature that needs something the API doesn't offer starts with a new API endpoint.
 
@@ -45,7 +45,7 @@ There are three levels. None of them spends money or changes a real account.
 
 | Level | Command | What it checks |
 |---|---|---|
-| Unit | `make test` | The money logic in the SDK (idempotent retries, the error shape, quote totals) and a few command rules. Prices themselves come from the API's quotes. |
+| Unit | `make test` | Only what can spend or cut something by mistake: idempotent retries, the error shape and confirmations, plus a few command rules. |
 | Integration | `make test-integration` | The built `gowec` binary against a fake API (`test/integration`): one test per GitHub issue gowec fixed, written from the issue's own report. On Linux some run on a pseudo-terminal, to see the questions gowec asks. |
 | Smoke | `GOWEC_SMOKE_CONTEXT=<context> make smoke` | Read-only commands against a real API through one of your saved contexts: every list in table, JSON and YAML, a get of each kind by id and name, and refusals. |
 
@@ -67,7 +67,7 @@ The fake API never lets gowec reach a real host: every other host goes to a dead
 gowec auth login --context dev --api-url http://localhost:5050
 ```
 
-Paid commands spend real wallet money, so run them deliberately.
+Some commands cost real money, so run them deliberately.
 
 
 ## Continuous integration

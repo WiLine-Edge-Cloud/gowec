@@ -3,7 +3,6 @@ package wec
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,13 +25,13 @@ func TestWritesRetryOnlyWithTheSameIdempotencyKey(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.Write([]byte(`{"launch_id":"l1","status":"pending"}`))
+		w.Write([]byte(`{"job_id":"j1","status":"pending"}`))
 	}))
 	defer srv.Close()
 
-	out, err := testClient(srv.URL).CreateLaunch(context.Background(), LaunchMachine{Name: "web-1"}, "idem-1")
-	if err != nil || out.LaunchID != "l1" {
-		t.Fatalf("launch = %+v, %v", out, err)
+	out, err := testClient(srv.URL).CreateMachine(context.Background(), DeployMachine{Name: "web-1"}, "idem-1")
+	if err != nil || out.JobID != "j1" {
+		t.Fatalf("create = %+v, %v", out, err)
 	}
 	if len(keys) != 2 || keys[0] != "idem-1" || keys[1] != "idem-1" {
 		t.Fatalf("idempotency keys sent = %v", keys)
@@ -49,37 +48,21 @@ func TestErrorEnvelopeIsParsed(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Request-Id", "hdr-id")
 		w.WriteHeader(http.StatusConflict)
-		w.Write([]byte(`{"error":{"code":"launch_price_changed","message":"The price changed.",` +
-			`"request_id":"req-1","quoted_total":24.4}}`))
+		w.Write([]byte(`{"error":{"code":"limit_reached","message":"No room for more.",` +
+			`"request_id":"req-1","limit":10}}`))
 	}))
 	defer srv.Close()
 
-	_, err := testClient(srv.URL).CreateLaunch(context.Background(), LaunchMachine{}, "k")
+	_, err := testClient(srv.URL).CreateMachine(context.Background(), DeployMachine{}, "k")
 	apiErr, ok := err.(*APIError)
 	if !ok {
 		t.Fatalf("err = %T %v", err, err)
 	}
-	if apiErr.Status != 409 || apiErr.Code != "launch_price_changed" || apiErr.RequestID != "req-1" {
+	if apiErr.Status != 409 || apiErr.Code != "limit_reached" || apiErr.RequestID != "req-1" {
 		t.Fatalf("parsed = %+v", apiErr)
 	}
-	if total, _ := apiErr.Extra["quoted_total"].(float64); math.Abs(total-24.4) > 1e-9 {
+	if limit, _ := apiErr.Extra["limit"].(float64); limit != 10 {
 		t.Fatalf("extra = %v", apiErr.Extra)
-	}
-}
-
-func TestQuoteTotalAddsTheChosenAddons(t *testing.T) {
-	term := QuoteTerm{PackagePrice: 21.9, AddonPrices: map[string]float64{"backup": 0.4, "ip_address": 3.5}}
-	cases := []struct {
-		backups, address bool
-		want             float64
-	}{
-		{false, false, 21.9},
-		{true, true, 25.8},
-	}
-	for _, c := range cases {
-		if got := term.Total(c.backups, c.address); math.Abs(got-c.want) > 1e-9 {
-			t.Errorf("Total(%v, %v) = %v, want %v", c.backups, c.address, got, c.want)
-		}
 	}
 }
 

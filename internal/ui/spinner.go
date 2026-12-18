@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"io"
-	"sync"
 	"time"
 )
 
@@ -14,7 +13,6 @@ var frames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "�
 type Spinner struct {
 	w      io.Writer
 	active bool
-	mu     sync.Mutex
 	text   string
 	stop   chan struct{}
 	done   chan struct{}
@@ -32,9 +30,7 @@ func StartSpinner(w io.Writer, tty bool, text string) *Spinner {
 		tick := time.NewTicker(90 * time.Millisecond)
 		defer tick.Stop()
 		for i := 0; ; i++ {
-			s.mu.Lock()
 			fmt.Fprintf(s.w, "\r\033[K%s %s", Accent.Render(frames[i%len(frames)]), s.text)
-			s.mu.Unlock()
 			select {
 			case <-s.stop:
 				fmt.Fprint(s.w, "\r\033[K")
@@ -44,13 +40,6 @@ func StartSpinner(w io.Writer, tty bool, text string) *Spinner {
 		}
 	}()
 	return s
-}
-
-// Set changes the spinner's text.
-func (s *Spinner) Set(text string) {
-	s.mu.Lock()
-	s.text = text
-	s.mu.Unlock()
 }
 
 // Stop clears the spinner's line.
