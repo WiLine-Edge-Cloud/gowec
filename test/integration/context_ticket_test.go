@@ -121,3 +121,24 @@ func TestIssue15_UnknownNumberIsNotTakenForAnID(t *testing.T) {
 		}
 	}
 }
+
+// #15, from its review (#43): an id typed with leading zeros still finds the
+// ticket.
+func TestIssue15_IDWithLeadingZeros(t *testing.T) {
+	a := tickets(t)
+	r := gowec(t, a, "ticket", "get", "001234")
+	wantCode(t, r, 0)
+	wantIn(t, r.Out, "stdout", "my old ticket")
+	if !a.called("GET", "/tickets/1234") {
+		t.Errorf("ticket 1234 was not read; calls: %v", a.log())
+	}
+}
+
+// #15, from its review (#43): a reference that is no number is a usage error,
+// not a search.
+func TestIssue15_NotANumberIsAUsageError(t *testing.T) {
+	a := tickets(t)
+	r := gowec(t, a, "ticket", "get", "abc")
+	wantCode(t, r, 2)
+	wantNoWrites(t, a)
+}

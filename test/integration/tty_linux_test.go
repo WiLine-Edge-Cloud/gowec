@@ -91,3 +91,26 @@ func TestIssue10_BootDiskQuestionNamesTheVM(t *testing.T) {
 	wantIn(t, r.Err, "question", "boot disk", "my-vm")
 	wantNoWrites(t, a)
 }
+
+// On a terminal, vm create shows the name and the size's price and asks.
+// "no" sends nothing; "yes" sends the one keyed call.
+func TestSpend_VMCreateAsksOnATerminal(t *testing.T) {
+	a := spendWorld(t)
+	a.on("POST", "/machines", accepted(jobID, vmID))
+	a.job(jobID, "succeeded", vmID)
+	r := gowecTTY(t, a, "n", vmCreate...)
+	wantIn(t, r.Out+r.Err, "the terminal", "web-9", "7.5", "billed")
+	if r.Code == 0 {
+		t.Errorf("answering no exits 0")
+	}
+	wantNoWrites(t, a)
+
+	a = spendWorld(t)
+	a.on("POST", "/machines", accepted(jobID, vmID))
+	a.job(jobID, "succeeded", vmID)
+	r = gowecTTY(t, a, "y", vmCreate...)
+	wantCode(t, r, 0)
+	if w := a.writes(); len(w) != 1 || w[0].Path != "/machines" || w[0].IdemKey == "" {
+		t.Errorf("want one keyed POST /machines after a yes, got %v", w)
+	}
+}

@@ -46,20 +46,24 @@ There are three levels. None of them spends money or changes a real account.
 | Level | Command | What it checks |
 |---|---|---|
 | Unit | `make test` | Only what can spend or cut something by mistake: idempotent retries, the error shape and confirmations, plus a few command rules. |
-| Integration | `make test-integration` | The built `gowec` binary against a fake API (`test/integration`): one test per GitHub issue gowec fixed, written from the issue's own report. On Linux some run on a pseudo-terminal, to see the questions gowec asks. |
+| Integration | `make test-integration` | The built `gowec` binary against a fake API (`test/integration`): one test per GitHub issue gowec fixed, written from the issue's own report, and the rules for commands that cost money. On Linux some run on a pseudo-terminal, to see the questions gowec asks. |
 | Smoke | `GOWEC_SMOKE_CONTEXT=<context> make smoke` | Read-only commands against a real API through one of your saved contexts: every list in table, JSON and YAML, a get of each kind by id and name, and refusals. |
 
-**Integration tests against another binary.** `GOWEC_BIN` points the integration tests at any build, such as a release. Against an older release, the tests for the issues it still has fail:
+**Testing another binary.** `GOWEC_BIN` points the integration and smoke tests at any build, such as the release you installed:
 
 ```bash
-GOWEC_BIN=~/Downloads/gowec-v0.4.2/gowec make test-integration
+GOWEC_BIN="$(command -v gowec)" make test-integration
 ```
+
+Against an older release, the tests for the issues it still has fail.
 
 The fake API never lets gowec reach a real host: every other host goes to a dead proxy.
 
 **Open issues.** A check for something an open issue still asks is skipped, so the suite stays green while the issue is tracked. `make test-open-issues` runs those checks too, and they fail until the issue is fixed. CI lists them in its summary.
 
 **Adding an issue test.** Put it in `test/integration`, named `TestIssue<N>_…`. Start the fake API with `newAPI(t)`, register only the routes the command calls with `a.on(...)`, and check the exit code, the output and the calls made (`a.called`, `a.writes`). A route nobody registered answers 404, and `a.unrouted()` lists those calls.
+
+**Adding a command that costs money.** Give it a row in `TestSpend_OtherPaidCommands` (`spend_test.go`): nothing is sent without a yes, and one call with an `Idempotency-Key` is sent with it.
 
 **By hand.** `--api-url` points a context at another API host, such as a local server:
 

@@ -23,7 +23,7 @@ There is no Viper and no code generation.
 |---|---|
 | `make build` | Builds `bin/gowec`. The version comes from `git describe` and is set with `-X main.version`. |
 | `make test` | Runs `go test ./...`: the unit tests in `pkg/wec` and `internal/cli`. |
-| `make test-integration` | The built binary against a fake API (`test/integration`, build tag `integration`): one test per fixed GitHub issue. `GOWEC_BIN=<path>` tests another binary. |
+| `make test-integration` | The built binary against a fake API (`test/integration`, build tag `integration`): one test per fixed GitHub issue, and the money rules (`spend_test.go`). `GOWEC_BIN=<path>` tests another binary. |
 | `make test-open-issues` | The same, plus the checks for what open issues still ask (`openIssue(t, …)`); they fail until fixed. |
 | `make smoke` | Read-only commands against a real API (`test/smoke`, build tag `smoke`), with `GOWEC_SMOKE_CONTEXT=<saved context>`. |
 | `make vet` | Runs `go vet ./...`. |
@@ -76,7 +76,7 @@ There is no Viper and no code generation.
 ## Testing
 
 - **Go tests:** keep unit tests few, and only for what can spend or cut something by mistake. `pkg/wec/client_test.go` covers idempotent retries and error parsing. Prices come from the API (`/prices`); don't re-implement price rules in the client.
-- **Issue tests:** a fixed GitHub issue gets a `TestIssue<N>_…` in `test/integration`, written from the issue's report: it runs the binary against the fake API there and must fail on a build without the fix (check with `GOWEC_BIN`). What an open issue still asks is checked behind `openIssue(t, …)`. The harness sends every non-local host to a dead proxy; keep it so.
+- **Issue tests:** a fixed GitHub issue gets a `TestIssue<N>_…` in `test/integration`, written from the issue's report: it runs the binary against the fake API there and must fail on a build without the fix (check with `GOWEC_BIN`). What an open issue still asks is checked behind `openIssue(t, …)`. The harness sends every non-local host to a dead proxy; keep it so. A new command that costs money gets a row in `TestSpend_OtherPaidCommands`.
 - **Schedules:** CloudStack stores them minutes first (`MM:HH`). The CLI takes `--at HH:MM` / `--day` and converts (`storageWhen` in `snapshot.go`).
 - **Retries:** the SDK retries a 5xx only when it may pass (503, 504, or a non-API error page). Retrying the API's own 500/502 just repeats the failure in the request log.
 - **Manual checks:**

@@ -9,8 +9,7 @@
 //	GOWEC_SMOKE_CONTEXT=staging make smoke
 //
 // or a key in the environment: GOWEC_TOKEN=… GOWEC_API_URL=https://… make smoke.
-// GOWEC_BIN tests another binary; GOWEC_SMOKE_PREPAID=1 adds the prepaid-only
-// reads (wallet, plans, bundles, prices), for an API that has them.
+// GOWEC_BIN tests another binary, such as an installed release.
 package smoke
 
 import (
@@ -117,10 +116,7 @@ func TestSmoke_Lists(t *testing.T) {
 		{"network", "list"}, {"vpc", "list"}, {"address", "list"},
 		{"firewall", "acl", "list"}, {"firewall", "sg", "list"},
 		{"ssh-key", "list"}, {"ticket", "list"}, {"vpn", "office", "list"},
-	}
-	if os.Getenv("GOWEC_SMOKE_PREPAID") != "" {
-		lists = append(lists, []string{"plan", "list"}, []string{"bundle", "list"}, []string{"price", "list"},
-			[]string{"wallet", "transactions"})
+		{"price", "list"}, {"backup", "list"},
 	}
 	for _, l := range lists {
 		t.Run(strings.Join(l, " "), func(t *testing.T) {
@@ -151,9 +147,6 @@ func TestSmoke_Gets(t *testing.T) {
 				ok(t, gowec(t, kind, "get", name))
 			}
 		})
-	}
-	if os.Getenv("GOWEC_SMOKE_PREPAID") != "" {
-		ok(t, gowec(t, "wallet", "show"))
 	}
 }
 
