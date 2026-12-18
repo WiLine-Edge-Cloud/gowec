@@ -79,4 +79,4 @@ There is no Viper and no code generation.
   1. Log in against the local backend: `gowec auth login --context local --api-url http://localhost:5050`. Use a key from the local portal's Settings → API access; it is a `wec_test_…` key.
   2. Run read-only commands.
   3. Run the shell through a TTY.
-- **Money flows:** `vm create`, `volume create`, `address allocate`, `lb create` and `backup enable` cost real money. Ask a maintainer before running them live.
+- **Money flows:** `vm create`, `volume create`, `address allocate` and `backup enable` cost real money. Ask a maintainer before running them live.

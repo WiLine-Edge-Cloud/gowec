@@ -10,7 +10,6 @@ Every command that costs money or destroys something asks first.
 - `vm create` and `vm resize`
 - `volume create` and `volume resize`
 - `address allocate`
-- `lb create`, which reserves a public address
 - `backup enable`
 
 `vm create` shows what it is about to make, with the size's monthly price, and only then asks:

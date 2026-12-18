@@ -59,7 +59,7 @@ gowec                          # the interactive console
 |---|---|
 | Compute | `vm`, `snapshot`, `backup` |
 | Storage | `volume` |
-| Networking | `vpc`, `network`, `address`, `firewall`, `lb`, `vpn` |
+| Networking | `vpc`, `network`, `address`, `firewall`, `vpn` |
 | Account | `ssh-key`, `ticket` |
 | Catalog | `zone`, `size`, `template`, `disk`, `price` |
 
