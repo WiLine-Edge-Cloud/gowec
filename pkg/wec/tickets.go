@@ -59,16 +59,41 @@ func (t *Ticket) UnmarshalJSON(data []byte) error {
 
 func (t Ticket) MarshalJSON() ([]byte, error) { return json.Marshal(t.Raw) }
 
-// NewTicket is the body of POST /tickets: a title and the opening message.
+// NewTicket is the body of POST /tickets: a title and the opening message,
+// optionally the resource it is about and files sent with it.
 type NewTicket struct {
-	Title   string        `json:"title"`
-	Article TicketMessage `json:"article"`
+	Title       string             `json:"title"`
+	Article     TicketMessage      `json:"article"`
+	Regarding   *TicketRegarding   `json:"regarding,omitempty"`
+	Attachments []AttachmentUpload `json:"attachments,omitempty"`
 }
 
-// TicketMessage is a message sent to a ticket.
+// TicketMessage is a message sent to a ticket. Attachments go with a comment
+// (CommentTicket); a new ticket takes its files in NewTicket.Attachments.
 type TicketMessage struct {
-	Subject string `json:"subject,omitempty"`
-	Body    string `json:"body"`
+	Subject     string             `json:"subject,omitempty"`
+	Body        string             `json:"body"`
+	Attachments []AttachmentUpload `json:"attachments,omitempty"`
+}
+
+// AttachmentUpload is a file sent with a ticket or a comment. Data is the
+// file's bytes; JSON carries them base64-encoded.
+type AttachmentUpload struct {
+	Filename string `json:"filename"`
+	MimeType string `json:"mime_type"`
+	Data     []byte `json:"data"`
+}
+
+// TicketRegarding is the resource a ticket is about: one id, its kind and
+// its name.
+type TicketRegarding struct {
+	MachineID    string `json:"vm_id,omitempty"`
+	VolumeID     string `json:"volume_id,omitempty"`
+	VPCID        string `json:"vpc_id,omitempty"`
+	NetworkID    string `json:"network_id,omitempty"`
+	PublicIPID   string `json:"public_ip_id,omitempty"`
+	ResourceType string `json:"resource_type,omitempty"`
+	ResourceName string `json:"resource_name,omitempty"`
 }
 
 func ticketPath(id int) string { return "/tickets/" + strconv.Itoa(id) }
@@ -76,11 +101,21 @@ func ticketPath(id int) string { return "/tickets/" + strconv.Itoa(id) }
 // ListTickets returns the account's tickets created since since (YYYY-MM-DD);
 // empty means the API's default, the last 30 days.
 func (c *Client) ListTickets(ctx context.Context, since string) ([]Ticket, error) {
-	opts := ListOptions{}
+	return c.ListTicketsBetween(ctx, since, "")
+}
+
+// ListTicketsBetween returns the account's tickets created from since to
+// until, both days included (YYYY-MM-DD). An empty since means the last 30
+// days; an empty until means today.
+func (c *Client) ListTicketsBetween(ctx context.Context, since, until string) ([]Ticket, error) {
+	q := url.Values{}
 	if since != "" {
-		opts.Extra = url.Values{"start_date": {since}}
+		q.Set("start_date", since)
 	}
-	return listAll[Ticket](ctx, c, "/tickets", opts)
+	if until != "" {
+		q.Set("end_date", until)
+	}
+	return listAll[Ticket](ctx, c, "/tickets", ListOptions{Extra: q})
 }
 
 // GetTicket reads one of the account's tickets with its messages.
