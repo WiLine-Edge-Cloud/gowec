@@ -1,8 +1,13 @@
 package cli
 
 import (
+	"bufio"
 	"context"
+	"encoding/base64"
 	"fmt"
+	"io"
+	"net/netip"
+	"os"
 	"strings"
 	"time"
 
@@ -301,9 +306,14 @@ func machineDeleteCmd(r *run) *cobra.Command {
 	}
 }
 
+// maxUserData is the most user data WEC takes for a VM, in base64 characters.
+const maxUserData = 4096
+
 func machineCreateCmd(r *run) *cobra.Command {
-	var name, zone, template, sizeRef, networkRef, sshKey string
+	var name, zone, template, sizeRef, networkRef, userDataFile, ip string
+	var sshKeys []string
 	var diskGB int
+	var passwordStdin bool
 	cmd := &cobra.Command{
 		Use:     "create --name <name> --zone <zone> --template <os> --size <size> --disk <gb> --network <network>",
 		Aliases: []string{"launch", "new"},
@@ -311,11 +321,38 @@ func machineCreateCmd(r *run) *cobra.Command {
 		Long: "Create a VM and start it. gowec shows the size's price and asks first; in scripts,\n" +
 			"pass --yes.",
 		Example: "  gowec vm create --name web-1 --zone princeton --template \"Ubuntu 24.04 LTS\" \\\n" +
-			"    --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet",
+			"    --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet\n" +
+			"  gowec vm create … --ssh-key laptop --ssh-key ci --ip 10.1.1.20 --user-data cloud-init.yaml\n" +
+			"  echo \"$VM_PASSWORD\" | gowec vm create … --password-stdin --yes",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if diskGB <= 0 {
 				return usagef("--disk must be a size in GB, more than 0")
+			}
+			if passwordStdin && userDataFile == "-" {
+				return usagef("--password-stdin and --user-data - both read stdin: give the user data as a file")
+			}
+			addr, err := netip.ParseAddr(ip)
+			if ip != "" && (err != nil || !addr.Is4()) {
+				return usagef("--ip must be an IPv4 address, like 10.1.1.20")
+			}
+			var userData, userDataLabel string
+			if userDataFile != "" {
+				encoded, size, err := readUserData(userDataFile)
+				if err != nil {
+					return err
+				}
+				userData = encoded
+				userDataLabel = fmt.Sprintf("%s (%d bytes)", userDataFile, size)
+				if userDataFile == "-" {
+					userDataLabel = fmt.Sprintf("stdin (%d bytes)", size)
+				}
+			}
+			var password string
+			if passwordStdin {
+				if password, err = readPassword(); err != nil {
+					return err
+				}
 			}
 			c, err := r.client()
 			if err != nil {
@@ -342,29 +379,47 @@ func machineCreateCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if ip != "" && network.CIDR != "" {
+				if cidr, err := netip.ParsePrefix(network.CIDR); err == nil && !cidr.Contains(addr) {
+					return usagef("--ip %s is outside %s's range, %s", ip, network.Name, network.CIDR)
+				}
+			}
 			body := wec.DeployMachine{Name: name, ZoneID: zoneID, TemplateID: templateID, SizeID: size.ID,
-				NetworkID: network.ID, DiskOfferingID: disk.ID}
+				NetworkID: network.ID, DiskOfferingID: disk.ID, IPAddress: ip, Password: password, UserData: userData}
 			if disk.CustomSize {
 				body.DiskGB = diskGB
 			}
-			if sshKey != "" {
-				key, err := c.FindSSHKey(ctx, sshKey)
+			for _, ref := range sshKeys {
+				key, err := c.FindSSHKey(ctx, ref)
 				if err != nil {
 					return err
 				}
-				body.SSHKeys = []string{key.Name}
+				body.SSHKeys = append(body.SSHKeys, key.Name)
 			}
 
 			if !r.yes || (r.output == "table" && !r.quiet) { // whoever is asked sees the price
-				fmt.Fprint(r.app.Err, "\n"+ui.Pairs([][2]string{
+				pairs := [][2]string{
 					{"VM", ui.Bold.Render(name)},
 					{"Size", size.Name},
 					{"Zone", zone},
 					{"System", template},
 					{"Disk", fmt.Sprintf("%d GB", diskGB)},
 					{"Network", network.Name},
-					{"Price", sizePrice(ctx, c, size.ID)},
-				})+"\n")
+				}
+				if ip != "" {
+					pairs = append(pairs, [2]string{"IP", ip})
+				}
+				if len(body.SSHKeys) > 0 {
+					pairs = append(pairs, [2]string{"SSH keys", strings.Join(body.SSHKeys, ", ")})
+				}
+				if password != "" {
+					pairs = append(pairs, [2]string{"Password", "set"})
+				}
+				if userData != "" {
+					pairs = append(pairs, [2]string{"User data", userDataLabel})
+				}
+				pairs = append(pairs, [2]string{"Price", sizePrice(ctx, c, size.ID)})
+				fmt.Fprint(r.app.Err, "\n"+ui.Pairs(pairs)+"\n")
 			}
 			if err := r.confirm(fmt.Sprintf("Create %s? It is billed while it exists.", name), "creating a VM spends"); err != nil {
 				return err
@@ -384,11 +439,48 @@ func machineCreateCmd(r *run) *cobra.Command {
 	f.StringVar(&sizeRef, "size", "", "size name or id (gowec size list)")
 	f.IntVar(&diskGB, "disk", 0, "root disk in GB (gowec disk list)")
 	f.StringVar(&networkRef, "network", "", "network name or id")
-	f.StringVar(&sshKey, "ssh-key", "", "a registered SSH key's name (gowec ssh-key list)")
+	f.StringArrayVar(&sshKeys, "ssh-key", nil, "a registered SSH key's name (gowec ssh-key list); repeat for more keys")
+	f.StringVar(&ip, "ip", "", "the VM's IPv4 address on --network (default: the next free one)")
+	f.BoolVar(&passwordStdin, "password-stdin", false, "read the VM's password from stdin (the first line)")
+	f.StringVar(&userDataFile, "user-data", "", "a cloud-init file run on first boot, or - for stdin (up to about 3 KB)")
 	for _, name := range []string{"name", "zone", "template", "size", "disk", "network"} {
 		_ = cmd.MarkFlagRequired(name)
 	}
 	return cmd
+}
+
+// readUserData reads --user-data, a file or - for stdin, and returns it
+// base64-encoded, as the API takes it, with its size before encoding.
+func readUserData(file string) (string, int, error) {
+	var data []byte
+	var err error
+	if file == "-" {
+		data, err = io.ReadAll(os.Stdin)
+	} else {
+		data, err = os.ReadFile(expandHome(file))
+	}
+	if err != nil {
+		return "", 0, usagef("can't read the user data: %v", err)
+	}
+	if len(data) == 0 {
+		return "", 0, usagef("the user data is empty")
+	}
+	encoded := base64.StdEncoding.EncodeToString(data)
+	if len(encoded) > maxUserData {
+		return "", 0, usagef("the user data is %d bytes once encoded; WEC takes up to %d (about 3 KB before encoding)",
+			len(encoded), maxUserData)
+	}
+	return encoded, len(data), nil
+}
+
+// readPassword reads the first line of stdin, so the password never sits in
+// a flag value or the shell history.
+func readPassword() (string, error) {
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	if line = strings.TrimRight(line, "\r\n"); line == "" {
+		return "", usagef("no password on stdin")
+	}
+	return line, nil
 }
 
 // sizePrice is what a size (id) costs a month, or that it can't be read.

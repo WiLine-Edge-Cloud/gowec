@@ -40,6 +40,15 @@ gowec vm create --name web-2 --zone princeton --template "Ubuntu 24.04 LTS" \
   --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet
 ```
 
+`vm create` also takes:
+
+- `--ssh-key <name>`: a registered SSH key. Repeat it for more keys.
+- `--ip <address>`: the VM's IPv4 address. It must be inside the network's range.
+- `--user-data <file>`: a cloud-init file run on first boot, or `-` for stdin. gowec sends it base64-encoded; WEC takes up to 4096 characters once encoded (about 3 KB before).
+- `--password-stdin`: the VM's password, read from the first line of stdin, so it stays out of your shell history. It can't be combined with `--user-data -`.
+
+`vm create` lists what you set (the password only as "set") with the price before it asks.
+
 `vm list` matches the portal's instances table. Each VM takes two lines:
 
 ```
