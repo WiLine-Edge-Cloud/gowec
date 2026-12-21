@@ -189,10 +189,18 @@ gowec vpn office delete dallas
 gowec ssh-key add --name laptop --public-key-file ~/.ssh/id_ed25519.pub
 gowec ssh-key list
 gowec ticket list --since 2026-09-01
+gowec ticket list --since 2026-09-01 --until 2026-09-30
 gowec ticket get 781450
 gowec ticket create --title "Need more backups" --message "…"
-gowec ticket comment 781450 --message "…"
+gowec ticket create --title "Disk is slow" --message "…" --regarding vm:web-1 --attach iostat.txt
+gowec ticket comment 781450 --message "…" --attach error.png
 ```
+
+- `ticket list` shows the last 30 days unless `--since`; `--until` ends the range (both days included), and on its own lists everything up to that day.
+- `--regarding` names the resource the ticket is about: `vm:`, `volume:`, `vpc:`, `network:` or `address:`,
+  then its name or id (an address also takes its IP).
+- `--attach` sends a file with the ticket or the message; repeat it for more. Each file must be under 10 MB
+  and not empty: gowec checks before it sends anything.
 
 ## Catalog
 
