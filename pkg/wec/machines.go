@@ -50,7 +50,7 @@ type JobAccepted struct {
 }
 
 // DeployMachine is the body of POST /machines: a machine, billed
-// while it exists. Everything but the name is an id.
+// while it exists. The zone, template, size, network and disk are ids.
 type DeployMachine struct {
 	Name           string   `json:"name"`
 	ZoneID         string   `json:"zoneid"`
@@ -59,7 +59,10 @@ type DeployMachine struct {
 	NetworkID      string   `json:"networkids"`
 	DiskOfferingID string   `json:"overridediskofferingid"`
 	DiskGB         int      `json:"rootdisksize,omitempty"` // only with a custom-size offering
-	SSHKeys        []string `json:"keypairs,omitempty"`
+	SSHKeys        []string `json:"keypairs,omitempty"`     // key names
+	IPAddress      string   `json:"ipaddress,omitempty"`    // on the network; the next free one when empty
+	Password       string   `json:"password,omitempty"`
+	UserData       string   `json:"userdata,omitempty"` // cloud-init, base64 (standard encoding)
 }
 
 // CreateMachine creates and starts a machine. It spends, so it needs an
