@@ -317,6 +317,9 @@ func (r *run) download(ctx context.Context, bucket, key, dest string) error {
 	if key == "" || strings.HasSuffix(key, "/") {
 		return usagef("name the object to download: %s:<key>", bucket)
 	}
+	if r.dryRun { // it would write the file: only API calls are held back
+		return usagef("--dry-run is for commands that change your cloud, not for a download")
+	}
 	if info, err := os.Stat(dest); err == nil && info.IsDir() {
 		dest = filepath.Join(dest, filepath.Base(key))
 	}
