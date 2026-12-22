@@ -57,6 +57,9 @@ WEC bills what exists, for as long as it exists. These commands add to the bill 
 Run one only after the person has agreed to that exact action. For a VM, tell them the size's price first. Without
 a terminal gowec refuses all of these unless `--yes` is passed, so pass `--yes` only with the person's agreement.
 
+To show the person exactly what a command will do, run it with `--dry-run` first: gowec looks the names up and prints
+the question and the call it would send, and changes nothing.
+
 ## Buckets
 
     gowec bucket cp <file> <bucket>:<key>       # upload, up to 5 GB; <bucket>: keeps the file's name

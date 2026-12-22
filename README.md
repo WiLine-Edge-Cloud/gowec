@@ -71,6 +71,7 @@ command with examples. [All commands →](docs/commands.md)
 - **Commands that cost money ask first.** `vm create` also shows the size's monthly price.
 - **Deletes ask first.** Without a terminal, both need `--yes`.
 - **Nothing is created twice.** Retries reuse the same idempotency key.
+- **`--dry-run` shows a change without making it:** the names it found, the question, and the call it would send.
 
 [How spending and deleting work →](docs/spending.md)
 

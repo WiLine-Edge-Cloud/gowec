@@ -2,22 +2,30 @@ package cli
 
 import (
 	"context"
+	"errors"
 
 	"github.com/spf13/cobra"
+
+	"github.com/WiLine-Edge-Cloud/gowec/pkg/wec"
 )
 
 // Execute runs one command line. Errors cobra raises before a command's body
 // runs (unknown commands or flags, wrong arguments, missing required flags)
 // come back as usage errors.
 func Execute(ctx context.Context, app *App, args []string) error {
-	root := NewRoot(app)
+	root, r := newRoot(app)
 	ran := false
 	var wrap func(*cobra.Command)
 	wrap = func(cmd *cobra.Command) {
 		if body := cmd.RunE; body != nil {
 			cmd.RunE = func(c *cobra.Command, a []string) error {
 				ran = true
-				return body(c, a)
+				err := body(c, a)
+				var dry *wec.DryRunError
+				if errors.As(err, &dry) { // --dry-run: the write it kept back is the answer
+					return r.showDryRun(dry)
+				}
+				return err
 			}
 		}
 		for _, child := range cmd.Commands() {
@@ -35,6 +43,11 @@ func Execute(ctx context.Context, app *App, args []string) error {
 
 // NewRoot builds the whole command tree for one command line.
 func NewRoot(app *App) *cobra.Command {
+	root, _ := newRoot(app)
+	return root
+}
+
+func newRoot(app *App) (*cobra.Command, *run) {
 	r := &run{app: app}
 	root := &cobra.Command{
 		Use:   "gowec",
@@ -50,7 +63,13 @@ func NewRoot(app *App) *cobra.Command {
 		Args:          cobra.NoArgs,
 		// Before any body: a command that acts and only then prints must not
 		// act when it can't print.
-		PersistentPreRunE: func(*cobra.Command, []string) error {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			// A dry run holds back API calls only; setup commands change this computer.
+			for c := cmd; r.dryRun && c.HasParent(); c = c.Parent() {
+				if c.GroupID == "setup" {
+					return usagef("--dry-run is for commands that change your cloud, not for gowec %s", c.Name())
+				}
+			}
 			switch r.output {
 			case "table", "json", "yaml":
 				return nil
@@ -72,6 +91,7 @@ func NewRoot(app *App) *cobra.Command {
 	flags.BoolVarP(&r.detach, "detach", "d", false, "don't wait for background work; print its id")
 	flags.BoolVarP(&r.yes, "yes", "y", false, "answer yes to confirmations")
 	flags.BoolVarP(&r.quiet, "quiet", "q", false, "print ids only")
+	flags.BoolVar(&r.dryRun, "dry-run", false, "look the names up and print the change, without making it")
 	_ = root.RegisterFlagCompletionFunc("output", fixed("table", "json", "yaml"))
 	_ = root.RegisterFlagCompletionFunc("context", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return app.Cfg.Names(), cobra.ShellCompDirectiveNoFileComp
@@ -108,7 +128,7 @@ func NewRoot(app *App) *cobra.Command {
 			app.commands[alias] = true
 		}
 	}
-	return root
+	return root, r
 }
 
 func fixed(values ...string) func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {

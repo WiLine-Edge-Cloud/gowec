@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -376,18 +377,34 @@ func volumeResizeCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			v, err := c.GetVolume(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
+			// The offering it ends up on: the new one, or with --size alone its own.
+			target := offering
+			if target == "" {
+				target = cmp.Or(v.DiskOfferingID, v.DiskOfferingName)
+			}
 			var offeringID, to string
-			if offering != "" {
-				disk, err := c.FindDiskOffering(cmd.Context(), offering, "")
-				if err != nil {
-					return err
+			// Its own offering may not be listed (a boot disk's): then the API decides.
+			disk, err := c.FindDiskOffering(cmd.Context(), target, v.ZoneID)
+			switch {
+			case offering != "" && err != nil:
+				return err
+			case err == nil && size > 0 && !disk.CustomSize:
+				if offering != "" {
+					return usagef("--size is only for a custom-size offering; %s is %g GB", disk.Name, disk.SizeGB)
 				}
+				return usagef("%s is always %g GB, so --size can't grow it; pass --offering with a bigger one (gowec disk list)",
+					disk.Name, disk.SizeGB)
+			case offering != "":
 				offeringID, to = disk.ID, disk.Name
 			}
 			if size > 0 {
 				to = fmt.Sprintf("%d GB", size)
 			}
-			if err := r.confirm(fmt.Sprintf("Grow %s to %s? It may cost more.", args[0], to),
+			if err := r.confirm(fmt.Sprintf("Grow %s (%g GB) to %s? It may cost more.", v.Name, v.SizeGB, to),
 				"resizing can spend"); err != nil {
 				return err
 			}
@@ -395,7 +412,7 @@ func volumeResizeCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return r.waitJob(cmd.Context(), c, accepted, "Resizing "+args[0], args[0]+" is now "+to)
+			return r.waitJob(cmd.Context(), c, accepted, "Resizing "+v.Name, v.Name+" is now "+to)
 		},
 	}
 	cmd.Flags().IntVar(&size, "size", 0, "the new size in GB (a custom-size offering)")
@@ -419,7 +436,15 @@ func volumeDeleteCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Delete %s? Its data can't be recovered.", args[0]),
+			v, err := c.GetVolume(cmd.Context(), id) // an id that doesn't exist stops here
+			if err != nil {
+				return err
+			}
+			if v.MachineID != "" {
+				return fmt.Errorf("%s is attached to %s: detach it first with %s",
+					v.Name, v.MachineName, r.app.Refs("gowec volume detach "+v.ID))
+			}
+			if err := r.confirm(fmt.Sprintf("Delete %s (%g GB)? Its data can't be recovered.", v.Name, v.SizeGB),
 				"deleting can't be undone"); err != nil {
 				return err
 			}
@@ -428,7 +453,7 @@ func volumeDeleteCmd(r *run) *cobra.Command {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.storageJob(cmd.Context(), c, accepted, "Deleting "+args[0], args[0]+" is deleted")
+			return r.storageJob(cmd.Context(), c, accepted, "Deleting "+v.Name, v.Name+" is deleted")
 		},
 	}
 }
