@@ -94,7 +94,7 @@ Run `gowec` with no arguments on a terminal.
 **Inside the console**
 - Type any command without the `gowec` prefix. If you type it out of habit (or paste a line from these docs), it is ignored.
 - Help, examples and hints inside the console drop the prefix too, so what they show is what you type. Outside it they keep `gowec`.
-- **Tab** completes commands, flags and names: VMs, volumes, networks, VPCs, addresses, ACLs, security groups, tickets.
+- **Tab** completes commands, flags and names: VMs, volumes, buckets, networks, VPCs, addresses, ACLs, security groups, tickets.
 - History is kept in `~/.config/gowec/history`.
 - **Ctrl-C** stops the running command or wait, and keeps the console open.
 - **Ctrl-D**, `exit` or `quit` leaves.

@@ -29,6 +29,9 @@ func TestCommandsThatCutTrafficNeedAYes(t *testing.T) {
 		"/volumes/vol-1":     `{"id":"vol-1","name":"web-1-root","type":"ROOT","machine_name":"web-1"}`,
 		"/ssh-keys":          `{"items":[{"name":"laptop"}],"total":1}`,
 		"/snapshot-policies": `{"items":[{"id":"pol-1","volume_id":"vol-1","interval_type":"DAILY","schedule":"00:03"}],"total":1}`,
+		"/buckets":           `{"items":[{"id":"b-1","name":"logs"}],"total":1}`,
+		"/buckets/b-1":       `{"id":"b-1","name":"logs","size_bytes":0}`,
+		"/prices":            `{"offerings":[],"bucket":{"price_per_gb_month":0.16}}`,
 	}
 	app, _ := testApp(t, func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/api/public/v1")
@@ -47,6 +50,7 @@ func TestCommandsThatCutTrafficNeedAYes(t *testing.T) {
 		"address detach 203.0.113.9", "vm stop web-1 --force",
 		"vm delete web-1", "vm resize web-1 --size big", "backup disable web-1",
 		"ssh-key delete laptop", "snapshot policy delete pol-1",
+		"bucket create logs-2", "bucket delete logs",
 	} {
 		err := Execute(context.Background(), app, strings.Fields(line))
 		var usage *UsageError

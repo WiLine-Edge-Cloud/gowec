@@ -31,6 +31,7 @@ var hints = map[string]string{
 	"spend_not_allowed":  "the key can't spend; create one with Can spend",
 	"delete_not_allowed": "the key can't delete; create one with Can delete",
 	"rate_limited":       "too many requests for this key; wait a moment",
+	"bucket_not_empty":   "gowec can't delete objects: use the dashboard. The size bucket list shows can be an hour old",
 }
 
 // HandleError prints err for a person and returns the exit code it means.
