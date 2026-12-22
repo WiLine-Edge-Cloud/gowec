@@ -108,6 +108,36 @@ func (c *Client) CreateBackupSchedule(ctx context.Context, body CreateBackupSche
 	return &s, c.Do(ctx, http.MethodPost, "/backup-schedules", body, &s, nil)
 }
 
+// FindBackupSchedule reads one backup schedule by its id, with the machine it
+// backs up. The API lists schedules a machine at a time, so it asks each
+// machine that has backups on.
+func (c *Client) FindBackupSchedule(ctx context.Context, scheduleID string) (*BackupSchedule, *Machine, error) {
+	machines, err := c.ListMachines(ctx, ListOptions{})
+	if err != nil {
+		return nil, nil, err
+	}
+	var all []BackupSchedule
+	owner := map[string]*Machine{}
+	for i := range machines {
+		if machines[i].BackupOfferingID == "" {
+			continue
+		}
+		schedules, err := c.ListBackupSchedules(ctx, machines[i].ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, s := range schedules {
+			owner[s.ID] = &machines[i]
+		}
+		all = append(all, schedules...)
+	}
+	s, err := findRef(all, scheduleID, "backup_schedule", func(s BackupSchedule) (string, string) { return s.ID, s.ID })
+	if err != nil {
+		return nil, nil, err
+	}
+	return s, owner[s.ID], nil
+}
+
 // DeleteBackupSchedule deletes a backup schedule (id); the backups it took stay.
 func (c *Client) DeleteBackupSchedule(ctx context.Context, scheduleID string) error {
 	return c.Do(ctx, http.MethodDelete, "/backup-schedules/"+PathEscape(scheduleID), nil, nil, nil)

@@ -409,15 +409,19 @@ func backupScheduleDeleteCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm("Delete this backup schedule? The backups it took stay.",
-				"deleting a schedule"); err != nil {
+			s, m, err := c.FindBackupSchedule(cmd.Context(), args[0])
+			if err != nil {
 				return err
 			}
-			if err := c.DeleteBackupSchedule(cmd.Context(), args[0]); err != nil {
+			if err := r.confirm(fmt.Sprintf("Stop backing up %s %s %s? The backups it took stay.", m.Name,
+				storageSchedule(s.IntervalType, s.Schedule), s.Timezone), "deleting a schedule"); err != nil {
 				return err
 			}
-			return r.show(map[string]string{"id": args[0], "status": "deleted"}, []string{args[0]},
-				func() string { return ui.Success("The schedule is deleted") + "\n" })
+			if err := c.DeleteBackupSchedule(cmd.Context(), s.ID); err != nil {
+				return err
+			}
+			return r.show(map[string]string{"id": s.ID, "status": "deleted"}, []string{s.ID},
+				func() string { return ui.Success("The schedule is deleted; its backups are kept") + "\n" })
 		},
 	}
 }
