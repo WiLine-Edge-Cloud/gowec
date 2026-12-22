@@ -32,4 +32,15 @@ Price    $1.44 a month for the size; the disk is billed too
 
 **Without a terminal, gowec never guesses.** Every one of these refuses unless you pass `--yes`.
 
+**`--dry-run` shows a change without making it.** gowec looks the names up, then prints the question it would ask and the
+call it would send, and sends nothing. Passwords and pre-shared keys in the call are hidden. It works on any command that
+changes something, and exits 0; with `-o json` the call comes as JSON.
+
+```
+$ gowec vm stop web-1 --force --dry-run
+! Dry run: nothing was sent
+It would ask:  Pull the plug on web-1 (Running)? What it hasn't written to disk is lost.
+It would send: POST https://…/api/public/v1/machines/5d1e…/stop?forced=true
+```
+
 **Retries never create twice.** Every command that spends carries an `Idempotency-Key`, so if gowec retries after a network failure, the API repeats its first answer instead of doing it again.

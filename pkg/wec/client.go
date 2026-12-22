@@ -30,6 +30,10 @@ type Client struct {
 	UserAgent string
 	HTTP      *http.Client
 
+	// DryRun keeps every write back: Do answers it with a *DryRunError that
+	// says what would have been sent. Reads still go out, so names resolve.
+	DryRun bool
+
 	// sleep is swapped out by tests.
 	sleep func(context.Context, time.Duration) error
 }
@@ -71,6 +75,9 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any, opt
 	if len(opts.Query) > 0 {
 		endpoint += "?" + opts.Query.Encode()
 	}
+	if c.DryRun && method != http.MethodGet {
+		return &DryRunError{Method: method, URL: endpoint, Body: payload}
+	}
 
 	for attempt := 1; ; attempt++ {
 		resp, err := c.send(ctx, method, endpoint, payload, opts.IdempotencyKey)
@@ -111,6 +118,15 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any, opt
 		}
 	}
 }
+
+// DryRunError is a write a dry run kept back: nothing was sent.
+type DryRunError struct {
+	Method string
+	URL    string
+	Body   json.RawMessage // nil when the write has no body
+}
+
+func (e *DryRunError) Error() string { return "dry run: " + e.Method + " " + e.URL + " was not sent" }
 
 // transient reports whether a 5xx may pass on a retry: the service was
 // briefly unavailable, or something in front of the API answered. A 500 or

@@ -95,6 +95,8 @@ type run struct {
 	detach  bool
 	yes     bool
 	quiet   bool
+	dryRun  bool
+	asked   string // the question a dry run skipped
 }
 
 // UsageError is a mistake in how a command was called (exit code 2).
@@ -117,7 +119,9 @@ func (r *run) client() (*wec.Client, error) {
 	if active.Token == "" {
 		return nil, usagef("not logged in: run gowec auth login")
 	}
-	return wec.New(active.APIURL, active.Token, "gowec/"+r.app.Version), nil
+	c := wec.New(active.APIURL, active.Token, "gowec/"+r.app.Version)
+	c.DryRun = r.dryRun
+	return c, nil
 }
 
 // unknownContext is the error for a context that isn't saved.
@@ -178,6 +182,10 @@ func (r *run) show(v any, ids []string, table func() string) error {
 // confirm asks before something that spends or destroys. --yes answers for
 // the person; without a terminal the command refuses rather than guess.
 func (r *run) confirm(question, needs string) error {
+	if r.dryRun { // nothing will be sent: say what it would have asked
+		r.asked = question
+		return nil
+	}
 	if r.yes {
 		return nil
 	}
@@ -192,6 +200,64 @@ func (r *run) confirm(question, needs string) error {
 		return errAborted
 	}
 	return nil
+}
+
+// showDryRun prints the write --dry-run kept back, after the question gowec
+// would have asked. Passwords and pre-shared keys are hidden, and long values
+// (attachments, user data) shortened.
+func (r *run) showDryRun(d *wec.DryRunError) error {
+	var body any
+	if len(d.Body) > 0 {
+		if err := json.Unmarshal(d.Body, &body); err != nil {
+			return err
+		}
+		body = dryRunBody(body)
+	}
+	out := struct {
+		DryRun   bool   `json:"dry_run"`
+		Question string `json:"question,omitempty"`
+		Method   string `json:"method"`
+		URL      string `json:"url"`
+		Body     any    `json:"body,omitempty"`
+	}{true, r.asked, d.Method, d.URL, body}
+	return r.show(out, []string{d.Method + " " + d.URL}, func() string {
+		var b strings.Builder
+		b.WriteString(ui.Warn("Dry run: nothing was sent") + "\n")
+		if r.asked != "" {
+			b.WriteString(ui.Dim.Render("It would ask:  ") + r.asked + "\n")
+		}
+		b.WriteString(ui.Dim.Render("It would send: ") + ui.Bold.Render(d.Method) + " " + d.URL + "\n")
+		if body != nil {
+			data, _ := json.MarshalIndent(body, "  ", "  ")
+			b.WriteString("  " + string(data) + "\n")
+		}
+		return b.String()
+	})
+}
+
+// dryRunHidden are the body fields a dry run never prints.
+var dryRunHidden = map[string]bool{"password": true, "ipsec_psk": true}
+
+func dryRunBody(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, x := range v {
+			if dryRunHidden[k] {
+				v[k] = "(hidden)"
+			} else {
+				v[k] = dryRunBody(x)
+			}
+		}
+	case []any:
+		for i, x := range v {
+			v[i] = dryRunBody(x)
+		}
+	case string:
+		if len(v) > 1000 {
+			return fmt.Sprintf("(%d characters)", len(v))
+		}
+	}
+	return v
 }
 
 // waitJob follows a CloudStack job to its end, unless --detach. An action
