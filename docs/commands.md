@@ -79,7 +79,7 @@ gowec volume create --name data-1 --zone princeton --offering s-nvme-1-50gb
 gowec volume create --name scratch --zone princeton --offering Custom --size 200 --vm web-1
 gowec volume attach data-1 --vm web-1
 gowec volume detach data-1
-gowec volume resize data-1 --size 100
+gowec volume resize scratch --size 400
 gowec volume delete data-1
 ```
 
