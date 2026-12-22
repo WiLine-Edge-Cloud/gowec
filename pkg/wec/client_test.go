@@ -3,8 +3,10 @@ package wec
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -41,6 +43,33 @@ func TestWritesRetryOnlyWithTheSameIdempotencyKey(t *testing.T) {
 	_, err = testClient(srv.URL).StartMachine(context.Background(), "web-1")
 	if err == nil || len(keys) != 1 {
 		t.Fatalf("a write without a key was retried: %d calls, err %v", len(keys), err)
+	}
+}
+
+// A dry run sends reads, so names resolve, and keeps every write back.
+func TestDryRunSendsNoWrite(t *testing.T) {
+	var methods []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods = append(methods, r.Method)
+		w.Write([]byte(`{"data":[],"total":0}`))
+	}))
+	defer srv.Close()
+	c := testClient(srv.URL)
+	c.DryRun = true
+
+	if _, err := c.ListVolumes(context.Background(), ListOptions{}); err != nil {
+		t.Fatalf("a read failed in a dry run: %v", err)
+	}
+	_, err := c.CreateMachine(context.Background(), DeployMachine{Name: "web-1"}, "idem-1")
+	var dry *DryRunError
+	if !errors.As(err, &dry) || dry.Method != http.MethodPost || !strings.HasSuffix(dry.URL, "/machines") {
+		t.Fatalf("create in a dry run = %v", err)
+	}
+	if _, err := c.DeleteVolume(context.Background(), "v-1"); !errors.As(err, &dry) {
+		t.Fatalf("delete in a dry run = %v", err)
+	}
+	if len(methods) != 1 || methods[0] != http.MethodGet {
+		t.Fatalf("a dry run sent %v", methods)
 	}
 }
 
