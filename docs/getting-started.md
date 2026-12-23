@@ -40,7 +40,7 @@ gowec completion zsh > "${fpath[1]}/_gowec"      # bash, fish and powershell wor
 
 ## Log in
 
-1. **Open API keys** in the WEC portal: **Settings → API access**, then **Create key**.
+1. **Open API keys** in the WEC portal's sidebar, then **Create key**.
 
    <img src="images/api-keys.png" alt="The API keys page in the WEC portal, with the Create key button at the top right" width="760">
 

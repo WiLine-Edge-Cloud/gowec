@@ -27,7 +27,7 @@ func authLoginCmd(r *run) *cobra.Command {
 		Use:   "login",
 		Short: "Save an API key under a context",
 		Long: "Save an API key under a context. The key is checked against the API first.\n\n" +
-			"Create a key in the portal: Settings → API access. It is shown once.\n" +
+			"Create a key in the portal, on the API keys page. It is shown once.\n" +
 			"For scripts, pipe it in with --token-stdin, or skip the config and set\n" +
 			"GOWEC_TOKEN (and GOWEC_API_URL) instead.",
 		Example: "  gowec auth login\n" +
@@ -137,7 +137,7 @@ func authLogoutCmd(r *run) *cobra.Command {
 				return err
 			}
 			r.app.ForgetNames()
-			r.println(ui.Success("Forgot the key for " + name + ". Revoke it in Settings → API access if it leaked."))
+			r.println(ui.Success("Forgot the key for " + name + ". Revoke it on the portal's API keys page if it leaked."))
 			return nil
 		},
 	}

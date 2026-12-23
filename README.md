@@ -33,7 +33,7 @@ and put `gowec.exe` on your `PATH`. [More install options →](docs/getting-star
 
 ## Log in
 
-Create an API key in the WEC portal under **Settings → API access**, then:
+Create an API key in the WEC portal, on the **API keys** page, then:
 
 ```bash
 gowec auth login      # paste the key; gowec checks it before saving
