@@ -262,12 +262,16 @@ func machineRenameCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			accepted, err := c.RenameMachine(cmd.Context(), args[0], name)
+			m, err := c.GetMachine(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			accepted, err := c.RenameMachine(cmd.Context(), m.ID, name)
 			if err != nil {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.waitJob(cmd.Context(), c, accepted, "Renaming "+args[0], args[0]+" is now "+name)
+			return r.waitJob(cmd.Context(), c, accepted, "Renaming "+m.Name, m.Name+" is now "+name)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the new name")

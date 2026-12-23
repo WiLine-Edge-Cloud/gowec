@@ -204,12 +204,16 @@ func snapshotCreateCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			v, err := c.GetVolume(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
 			accepted, err := c.CreateSnapshot(cmd.Context(), id, name, r.idempotencyKey())
 			if err != nil {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.waitJob(cmd.Context(), c, accepted, "Snapshotting "+args[0], snapshotted(args[0], name, accepted))
+			return r.waitJob(cmd.Context(), c, accepted, "Snapshotting "+v.Name, snapshotted(v.Name, name, accepted))
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the snapshot's name (WEC picks one otherwise)")
@@ -491,12 +495,16 @@ func snapshotPolicyCreateCmd(r *run) *cobra.Command {
 			if body.VolumeID, err = c.ResolveVolumeID(cmd.Context(), args[0]); err != nil {
 				return err
 			}
+			v, err := c.GetVolume(cmd.Context(), body.VolumeID)
+			if err != nil {
+				return err
+			}
 			p, err := c.CreateSnapshotPolicy(cmd.Context(), body)
 			if err != nil {
 				return err
 			}
 			return r.show(p, []string{p.ID}, func() string {
-				return ui.Success(fmt.Sprintf("%s is snapshotted %s %s, the last %d kept", args[0],
+				return ui.Success(fmt.Sprintf("%s is snapshotted %s %s, the last %d kept", v.Name,
 					storageSchedule(p.IntervalType, p.Schedule), p.Timezone, p.MaxSnapshots)) + "\n"
 			})
 		},

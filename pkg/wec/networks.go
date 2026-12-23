@@ -122,5 +122,6 @@ func findRef[T any](items []T, ref, kind string, key func(T) (id, name string)) 
 			return &items[i], nil
 		}
 	}
-	return nil, &APIError{Status: http.StatusNotFound, Code: "unknown_" + kind, Message: "No " + kind + " has the id " + ref}
+	return nil, &APIError{Status: http.StatusNotFound, Code: "unknown_" + kind,
+		Message: "No " + strings.ReplaceAll(kind, "_", " ") + " has the id " + ref}
 }

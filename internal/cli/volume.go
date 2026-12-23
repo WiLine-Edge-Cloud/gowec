@@ -283,6 +283,10 @@ func volumeAttachCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			v, err := c.GetVolume(cmd.Context(), id)
+			if err != nil {
+				return err
+			}
 			m, err := c.GetMachine(cmd.Context(), machine)
 			if err != nil {
 				return err
@@ -291,26 +295,27 @@ func volumeAttachCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			doing := "Attaching " + args[0] + " to " + m.Name
+			name := v.Name
+			doing := "Attaching " + name + " to " + m.Name
 			if !boot || r.detach {
-				return r.waitJob(cmd.Context(), c, accepted, doing, args[0]+" is attached to "+m.Name)
+				return r.waitJob(cmd.Context(), c, accepted, doing, name+" is attached to "+m.Name)
 			}
 			job, err := r.followJob(cmd.Context(), c, accepted, doing)
 			if err != nil {
 				return err
 			}
-			v, err := c.GetVolume(cmd.Context(), id)
+			v, err = c.GetVolume(cmd.Context(), id)
 			if err != nil {
-				fmt.Fprintln(r.app.Err, ui.Warn(args[0]+" is attached to "+m.Name+", but gowec couldn't check that it is the boot disk. "+
+				fmt.Fprintln(r.app.Err, ui.Warn(name+" is attached to "+m.Name+", but gowec couldn't check that it is the boot disk. "+
 					"Its kind should be root disk in: "+r.app.Refs("gowec volume get "+id)))
 				return err
 			}
 			if !v.IsBoot() {
 				return fmt.Errorf("%s was attached to %s as a data disk: this WEC environment can't attach a boot disk yet, "+
-					"so detach it and use the dashboard", v.Name, m.Name)
+					"so detach it and use the dashboard", name, m.Name)
 			}
 			return r.show(job, []string{job.ResourceID}, func() string {
-				return ui.Success(args[0]+" is the boot disk of "+m.Name) + "\n"
+				return ui.Success(name+" is the boot disk of "+m.Name) + "\n"
 			})
 		},
 	}
