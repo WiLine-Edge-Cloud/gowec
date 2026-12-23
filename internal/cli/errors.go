@@ -24,8 +24,8 @@ const (
 var hints = map[string]string{
 	"missing_key":        "run gowec auth login",
 	"invalid_key":        "the key was not recognised; run gowec auth login with a current key",
-	"key_revoked":        "create a new key in Settings → API access, then gowec auth login",
-	"key_expired":        "create a new key in Settings → API access, then gowec auth login",
+	"key_revoked":        "create a new key on the portal's API keys page, then gowec auth login",
+	"key_expired":        "create a new key on the portal's API keys page, then gowec auth login",
 	"wrong_environment":  "this key is for another WEC environment; check gowec context list",
 	"insufficient_scope": "the key lacks this permission; an owner can create one that has it",
 	"spend_not_allowed":  "the key can't spend; create one with Can spend",

@@ -76,7 +76,7 @@ There is no Viper and no code generation.
 - **Schedules:** CloudStack stores them minutes first (`MM:HH`). The CLI takes `--at HH:MM` / `--day` and converts (`storageWhen` in `snapshot.go`).
 - **Retries:** the SDK retries a 5xx only when it may pass (503, 504, or a non-API error page). Retrying the API's own 500/502 just repeats the failure in the request log.
 - **Manual checks:**
-  1. Log in against the local backend: `gowec auth login --context local --api-url http://localhost:5050`. Use a key from the local portal's Settings → API access; it is a `wec_test_…` key.
+  1. Log in against the local backend: `gowec auth login --context local --api-url http://localhost:5050`. Use a key from the local portal's API keys page; it is a `wec_test_…` key.
   2. Run read-only commands.
   3. Run the shell through a TTY.
 - **Money flows:** `vm create`, `volume create`, `address allocate` and `backup enable` cost real money. Ask a maintainer before running them live.
