@@ -34,12 +34,15 @@ func testApp(t *testing.T, handler http.HandlerFunc) (*App, *bytes.Buffer) {
 // one would turn a rename that worked into Not Found.
 func TestRenameWithoutAJobIsDone(t *testing.T) {
 	app, out := testApp(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch || r.URL.Path != "/api/public/v1/machines/my-vm" {
+		switch r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/public/v1") {
+		case "GET /machines/my-vm":
+			w.Write([]byte(`{"id":"vm-1","name":"my-vm"}`))
+		case "PATCH /machines/vm-1":
+			w.Write([]byte(`{"status":"pending","job_id":null,"resource_id":"vm-1"}`))
+		default:
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
-			return
 		}
-		w.Write([]byte(`{"status":"pending","job_id":null,"resource_id":"vm-1"}`))
 	})
 
 	for _, tc := range []struct {

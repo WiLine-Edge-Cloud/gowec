@@ -21,13 +21,13 @@ func machineCmd(r *run) *cobra.Command {
 	return group("vm", "Virtual machines", []string{"vms", "machine", "machines", "instance", "instances"},
 		machineListCmd(r), machineGetCmd(r), machineCreateCmd(r),
 		machineActionCmd(r, "start", "Start a stopped VM", "Starting", "is running",
-			func(c *wec.Client, cmd *cobra.Command, m string) (*wec.JobAccepted, error) {
-				return c.StartMachine(cmd.Context(), m)
+			func(c *wec.Client, cmd *cobra.Command, m *wec.Machine) (*wec.JobAccepted, error) {
+				return c.StartMachine(cmd.Context(), m.ID)
 			}),
 		machineStopCmd(r),
 		machineActionCmd(r, "reboot", "Reboot a running VM", "Rebooting", "rebooted",
-			func(c *wec.Client, cmd *cobra.Command, m string) (*wec.JobAccepted, error) {
-				return c.RebootMachine(cmd.Context(), m)
+			func(c *wec.Client, cmd *cobra.Command, m *wec.Machine) (*wec.JobAccepted, error) {
+				return c.RebootMachine(cmd.Context(), m.ID)
 			}),
 		machineResizeCmd(r), machineRenameCmd(r), machineDeleteCmd(r),
 	)
@@ -176,7 +176,7 @@ func machineLabel(m *wec.Machine) string {
 	return fmt.Sprintf("%s (%s)", m.Name, detail)
 }
 
-type machineAction func(c *wec.Client, cmd *cobra.Command, machine string) (*wec.JobAccepted, error)
+type machineAction func(c *wec.Client, cmd *cobra.Command, m *wec.Machine) (*wec.JobAccepted, error)
 
 func machineActionCmd(r *run, use, short, doing, done string, act machineAction) *cobra.Command {
 	return &cobra.Command{
@@ -189,11 +189,15 @@ func machineActionCmd(r *run, use, short, doing, done string, act machineAction)
 			if err != nil {
 				return err
 			}
-			accepted, err := act(c, cmd, args[0])
+			m, err := c.GetMachine(cmd.Context(), args[0])
 			if err != nil {
 				return err
 			}
-			return r.waitJob(cmd.Context(), c, accepted, doing+" "+args[0], args[0]+" "+done)
+			accepted, err := act(c, cmd, m)
+			if err != nil {
+				return err
+			}
+			return r.waitJob(cmd.Context(), c, accepted, doing+" "+m.Name, m.Name+" "+done)
 		},
 	}
 }
@@ -201,19 +205,14 @@ func machineActionCmd(r *run, use, short, doing, done string, act machineAction)
 func machineStopCmd(r *run) *cobra.Command {
 	var force bool
 	cmd := machineActionCmd(r, "stop", "Stop a running VM", "Stopping", "is stopped",
-		func(c *wec.Client, cmd *cobra.Command, m string) (*wec.JobAccepted, error) {
+		func(c *wec.Client, cmd *cobra.Command, m *wec.Machine) (*wec.JobAccepted, error) {
 			if force {
-				vm, err := c.GetMachine(cmd.Context(), m)
-				if err != nil {
-					return nil, err
-				}
-				if err := r.confirm("Pull the plug on "+machineLabel(vm)+"? What it hasn't written to disk is lost.",
+				if err := r.confirm("Pull the plug on "+machineLabel(m)+"? What it hasn't written to disk is lost.",
 					"a forced stop can lose data"); err != nil {
 					return nil, err
 				}
-				m = vm.ID
 			}
-			return c.StopMachine(cmd.Context(), m, force)
+			return c.StopMachine(cmd.Context(), m.ID, force)
 		})
 	cmd.Flags().BoolVar(&force, "force", false, "pull the plug instead of shutting down cleanly")
 	return cmd
@@ -263,12 +262,16 @@ func machineRenameCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			accepted, err := c.RenameMachine(cmd.Context(), args[0], name)
+			m, err := c.GetMachine(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			accepted, err := c.RenameMachine(cmd.Context(), m.ID, name)
 			if err != nil {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.waitJob(cmd.Context(), c, accepted, "Renaming "+args[0], args[0]+" is now "+name)
+			return r.waitJob(cmd.Context(), c, accepted, "Renaming "+m.Name, m.Name+" is now "+name)
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the new name")

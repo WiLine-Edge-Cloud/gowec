@@ -13,7 +13,7 @@ import (
 	"github.com/WiLine-Edge-Cloud/gowec/internal/ui"
 )
 
-// version is set at build time: -ldflags "-X main.version=1.2.3".
+// version is set at build time: -ldflags "-X main.version=v1.2.3".
 var version = "dev"
 
 func main() {
