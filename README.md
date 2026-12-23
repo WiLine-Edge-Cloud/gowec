@@ -58,7 +58,7 @@ gowec                          # the interactive console
 | Area | Resources |
 |---|---|
 | Compute | `vm`, `snapshot`, `backup` |
-| Storage | `volume` |
+| Storage | `volume`, `bucket` |
 | Networking | `vpc`, `network`, `address`, `firewall`, `vpn` |
 | Account | `ssh-key`, `ticket` |
 | Catalog | `zone`, `size`, `template`, `disk`, `price` |

@@ -103,7 +103,7 @@ func newRoot(app *App) (*cobra.Command, *run) {
 		&cobra.Group{ID: "setup", Title: "Setup:"},
 	)
 	for _, cmd := range []*cobra.Command{
-		machineCmd(r), volumeCmd(r), snapshotCmd(r), backupCmd(r),
+		machineCmd(r), volumeCmd(r), bucketCmd(r), snapshotCmd(r), backupCmd(r),
 		networkCmd(r), vpcCmd(r), vpnCmd(r), addressCmd(r), firewallCmd(r), sshKeyCmd(r),
 		ticketCmd(r),
 		zoneCmd(r), sizeCmd(r), templateCmd(r), diskCmd(r), priceCmd(r),

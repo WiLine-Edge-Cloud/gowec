@@ -113,6 +113,26 @@ Schedules take `--interval` (hourly, daily, weekly or monthly) and `--at`:
 - Monthly schedules also need `--day` with a day of the month (1–28).
 - Times are UTC unless you pass `--timezone`.
 
+Buckets (object storage):
+
+```bash
+gowec bucket list                                # sizes are refreshed hourly
+gowec bucket get logs
+gowec bucket create logs --quota 200             # names the storage rate, then asks
+gowec bucket cp report.pdf logs:                 # upload; the key is the file's name
+gowec bucket cp report.pdf logs:reports/2026/    # upload into a folder
+gowec bucket cp logs:reports/2026/report.pdf .   # download
+gowec bucket link logs:reports/2026/report.pdf --expires 24h
+gowec bucket delete logs                         # only an empty bucket
+```
+
+- Bucket names are shared by everyone on the object store: 3 to 63 lowercase letters, digits, dots and hyphens. `--quota` defaults to 100 GB.
+- `cp` copies one file. The side written `<bucket>:<key>` is the bucket; a Windows path such as `C:\reports\q4.pdf` stays a local file.
+  - One upload takes up to 5 GB. gowec refuses a bigger file before it sends anything, and streams the file rather than reading it into memory.
+  - A download goes to a temporary file beside the destination and is renamed once complete, so a failed one leaves nothing behind. Into a folder, it keeps the object's name.
+- `link` prints a signed download link and when it expires: `--expires` takes `1m` to `168h`, default `1h`. Anyone with the link can download the object until then, without a key or an account, so share it like a password. `-q` prints only the link.
+- `delete` works only on an empty bucket. The size in `bucket list` is refreshed hourly, so a bucket you just emptied can still show its old size; it deletes anyway.
+
 ## Networking
 
 ```bash
@@ -227,4 +247,5 @@ gowec job wait <job-id>            # create, start, stop, attach, …
 These come from the public API, not from gowec:
 
 - **VM snapshots aren't available yet.** The storage behind them doesn't support them yet, so WEC refuses them with an error.
-- **`price list` shows the raw billing figures** for sizes only, not disks, addresses or backups.
+- **`price list` shows the raw billing figures** for sizes only, not disks, addresses or backups. `bucket create` names the storage rate in its question.
+- **Objects in a bucket can't be listed or deleted from gowec.** `bucket cp` and `bucket link` work on one object you name.

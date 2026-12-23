@@ -302,15 +302,17 @@ func attachments(paths []string) ([]wec.AttachmentUpload, error) {
 	return files, nil
 }
 
-// fileSize is a size for people, in bytes, KB or MB (of 1024).
+// fileSize is a size for people, in bytes, KB, MB or GB (of 1024).
 func fileSize(n int) string {
 	switch {
 	case n < 1<<10:
 		return fmt.Sprintf("%d B", n)
 	case n < 1<<20:
 		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	case n < 1<<30:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
 	}
-	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
 }
 
 // sentWith lists what went with a message: the resource it is about and the

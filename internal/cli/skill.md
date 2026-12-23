@@ -1,6 +1,6 @@
 ---
 name: gowec
-description: Manage a WEC cloud account with the gowec CLI - VMs, volumes, snapshots, backups, VPCs, networks, public addresses, firewall ACLs and security groups, site-to-site VPN, SSH keys and support tickets. Use for listing or inspecting WEC resources, starting, stopping or resizing a VM, pricing a VM size, opening a port, opening a support ticket, and before anything that costs money or deletes on WEC.
+description: Manage a WEC cloud account with the gowec CLI - VMs, volumes, object storage buckets, snapshots, backups, VPCs, networks, public addresses, firewall ACLs and security groups, site-to-site VPN, SSH keys and support tickets. Use for listing or inspecting WEC resources, starting, stopping or resizing a VM, pricing a VM size, opening a port, opening a support ticket, and before anything that costs money or deletes on WEC.
 ---
 
 # gowec
@@ -28,6 +28,7 @@ and `vm list` makes one API call instead of three. `-q` prints ids only.
     gowec vm list -o json
     gowec vm get <vm>
     gowec volume list
+    gowec bucket list
     gowec vpc list
     gowec network list
     gowec address list
@@ -41,7 +42,7 @@ and `vm list` makes one API call instead of three. `-q` prints ids only.
 ## Pricing
 
 `gowec price list` shows what each VM size costs a month. It has no prices for disks, addresses or backups: say so
-instead of guessing.
+instead of guessing. `bucket create` names the storage rate per GB-month in its question when WEC has one.
 
 ## Spending and deleting
 
@@ -50,6 +51,7 @@ WEC bills what exists, for as long as it exists. These commands add to the bill 
 - `volume create` and `volume resize`
 - `address allocate`
 - `backup enable`
+- `bucket create`, and `bucket cp` uploads (what a bucket stores is billed by the GB; uploads don't ask)
 - every `delete`, `release`, `restore` and `revert`
 
 Run one only after the person has agreed to that exact action. For a VM, tell them the size's price first. Without
@@ -57,6 +59,16 @@ a terminal gowec refuses all of these unless `--yes` is passed, so pass `--yes` 
 
 To show the person exactly what a command will do, run it with `--dry-run` first: gowec looks the names up and prints
 the question and the call it would send, and changes nothing.
+
+## Buckets
+
+    gowec bucket cp <file> <bucket>:<key>       # upload, up to 5 GB; <bucket>: keeps the file's name
+    gowec bucket cp <bucket>:<key> <file>       # download
+    gowec bucket link <bucket>:<key> --expires 1h -q
+
+A link from `bucket link` works like a password until it expires: anyone holding it can download the object, with no
+key. Make one only when the person asks, with the shortest `--expires` that serves them, and put it only where they
+ask. `bucket delete` works only on an empty bucket, and gowec can't list or delete the objects in one.
 
 ## Changes that interrupt traffic
 
