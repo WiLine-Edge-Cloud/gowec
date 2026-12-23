@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,5 +73,53 @@ func TestJobWaitNeedsAnID(t *testing.T) {
 	})
 	if err := Execute(context.Background(), app, []string{"job", "wait", ""}); err == nil {
 		t.Fatalf("job wait with an empty id succeeded: %q", out.String())
+	}
+}
+
+// The backups go first, and only a VM whose backups are all gone is deleted.
+func TestDeleteWithBackupsStopsBeforeTheVM(t *testing.T) {
+	const b1, b2, vm = "DELETE /backups/b-1", "DELETE /backups/b-2", "DELETE /machines/vm-1"
+	for name, tc := range map[string]struct {
+		line, machine, secondJob string
+		sent                     []string
+		fails                    bool
+	}{
+		"all deleted":       {"vm delete web-1 --delete-backups --yes", `{"id":"vm-1","name":"web-1"}`, "succeeded", []string{b1, b2, vm}, false},
+		"a backup fails":    {"vm delete web-1 --delete-backups --yes", `{"id":"vm-1","name":"web-1"}`, "failed", []string{b1, b2}, true},
+		"delete protection": {"vm delete web-1 --delete-backups --yes", `{"id":"vm-1","name":"web-1","delete_protection":true}`, "", nil, true},
+		"without the flag":  {"vm delete web-1 --yes", `{"id":"vm-1","name":"web-1"}`, "", []string{vm}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var sent []string
+			app, _ := testApp(t, func(w http.ResponseWriter, r *http.Request) {
+				call := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/public/v1")
+				if r.Method == http.MethodDelete {
+					sent = append(sent, call)
+				}
+				switch call {
+				case "GET /machines/web-1":
+					w.Write([]byte(tc.machine))
+				case "GET /backups":
+					if r.URL.Query().Get("machine_id") != "vm-1" {
+						t.Errorf("asked for the backups of %q", r.URL.RawQuery)
+					}
+					w.Write([]byte(`{"items":[{"id":"b-1"},{"id":"b-2"}],"total":2}`))
+				case b1, vm:
+					w.Write([]byte(`{"job_id":"job-ok"}`))
+				case b2:
+					w.Write([]byte(`{"job_id":"job-2"}`))
+				case "GET /jobs/job-ok":
+					w.Write([]byte(`{"job_id":"job-ok","status":"succeeded"}`))
+				case "GET /jobs/job-2":
+					w.Write([]byte(`{"job_id":"job-2","status":"` + tc.secondJob + `"}`))
+				default:
+					t.Errorf("unexpected call: %s", call)
+				}
+			})
+			err := Execute(context.Background(), app, strings.Fields(tc.line))
+			if (err != nil) != tc.fails || !slices.Equal(sent, tc.sent) {
+				t.Errorf("err = %v, sent %v, want %v", err, sent, tc.sent)
+			}
+		})
 	}
 }

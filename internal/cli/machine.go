@@ -280,7 +280,8 @@ func machineRenameCmd(r *run) *cobra.Command {
 }
 
 func machineDeleteCmd(r *run) *cobra.Command {
-	return &cobra.Command{
+	var deleteBackups bool
+	cmd := &cobra.Command{
 		Use:               "delete <vm>",
 		Aliases:           []string{"rm", "destroy"},
 		Short:             "Delete a VM and its root disk",
@@ -295,9 +296,32 @@ func machineDeleteCmd(r *run) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Delete %s? Its root disk is destroyed.", machineLabel(m)),
-				"deleting can't be undone"); err != nil {
+			question := fmt.Sprintf("Delete %s? Its root disk is destroyed. Any backups are kept.", machineLabel(m))
+			var backups []wec.Backup
+			if deleteBackups {
+				if m.DeleteProtection { // the API refuses it too, but the backups would be gone by then
+					return fmt.Errorf("%s has delete protection on: turn it off, then delete it", m.Name)
+				}
+				if backups, err = c.ListBackups(cmd.Context(), m.ID, wec.ListOptions{}); err != nil {
+					return err
+				}
+				question = fmt.Sprintf("Delete %s and its %s? Its root disk is destroyed too.",
+					machineLabel(m), countNoun(len(backups), "backup"))
+			}
+			if err := r.confirm(question, "deleting can't be undone"); err != nil {
 				return err
+			}
+			for i, b := range backups {
+				accepted, err := c.DeleteBackup(cmd.Context(), b.ID)
+				if err == nil {
+					err = r.waitStep(cmd.Context(), c, accepted, fmt.Sprintf("Deleting backup %d of %d", i+1, len(backups)))
+				}
+				if err != nil {
+					if !r.dryRun {
+						fmt.Fprintln(r.app.Err, ui.Warn(fmt.Sprintf("%s is not deleted. Backups deleted: %d of %d.", m.Name, i, len(backups))))
+					}
+					return err
+				}
 			}
 			accepted, err := c.DeleteMachine(cmd.Context(), m.ID)
 			if err != nil {
@@ -307,6 +331,8 @@ func machineDeleteCmd(r *run) *cobra.Command {
 			return r.waitJob(cmd.Context(), c, accepted, "Deleting "+m.Name, m.Name+" is deleted")
 		},
 	}
+	cmd.Flags().BoolVar(&deleteBackups, "delete-backups", false, "also delete the VM's backups, before the VM")
+	return cmd
 }
 
 // maxUserData is the most user data WEC takes for a VM, in base64 characters.

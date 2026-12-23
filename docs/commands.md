@@ -35,7 +35,8 @@ gowec vm stop web-1 --force           # pull the plug
 gowec vm reboot web-1 -d              # detach: print the job id instead of waiting
 gowec vm resize web-1 --size wa-gnp-1.2c-4gb
 gowec vm rename web-1 --name api-1
-gowec vm delete web-1
+gowec vm delete web-1                 # its backups are kept
+gowec vm delete web-1 --delete-backups
 gowec vm create --name web-2 --zone princeton --template "Ubuntu 24.04 LTS" \
   --size wa-gnp-1.1c-0.5gb --disk 20 --network Default-Subnet
 ```
