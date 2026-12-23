@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -319,6 +320,25 @@ func machineSnapshotCreateCmd(r *run) *cobra.Command {
 	return cmd
 }
 
+// foundSnapshot is what a question says about a snapshot of a volume or a VM.
+type foundSnapshot struct{ id, name, of, taken string }
+
+// findSnapshot reads a volume snapshot, or a machine snapshot, by name or id.
+func findSnapshot(ctx context.Context, c *wec.Client, ref string, ofMachine bool) (*foundSnapshot, error) {
+	if ofMachine {
+		s, err := c.FindMachineSnapshot(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		return &foundSnapshot{s.ID, s.Label(), cmp.Or(s.MachineName, "VM "+s.MachineID), day(s.Created)}, nil
+	}
+	s, err := c.FindSnapshot(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	return &foundSnapshot{s.ID, s.Name, cmp.Or(s.VolumeName, "volume "+s.VolumeID), day(s.Created)}, nil
+}
+
 // snapshotDeleteCmd deletes a volume snapshot, or a machine snapshot.
 func snapshotDeleteCmd(r *run, ofMachine bool) *cobra.Command {
 	return &cobra.Command{
@@ -332,32 +352,33 @@ func snapshotDeleteCmd(r *run, ofMachine bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resolveID, del := c.ResolveSnapshotID, c.DeleteSnapshot
+			del := c.DeleteSnapshot
 			if ofMachine {
-				resolveID, del = c.ResolveMachineSnapshotID, c.DeleteMachineSnapshot
+				del = c.DeleteMachineSnapshot
 			}
-			id, err := resolveID(cmd.Context(), args[0])
+			s, err := findSnapshot(cmd.Context(), c, args[0], ofMachine)
 			if err != nil {
 				return err
 			}
-			if err := r.confirm("Delete the snapshot "+args[0]+"?", "deleting can't be undone"); err != nil {
+			if err := r.confirm(fmt.Sprintf("Delete the snapshot %s of %s, taken %s?", s.name, s.of, s.taken),
+				"deleting can't be undone"); err != nil {
 				return err
 			}
-			accepted, err := del(cmd.Context(), id)
+			accepted, err := del(cmd.Context(), s.id)
 			if err != nil {
 				return err
 			}
 			r.app.ForgetNames()
-			return r.storageJob(cmd.Context(), c, accepted, "Deleting "+args[0], args[0]+" is deleted")
+			return r.storageJob(cmd.Context(), c, accepted, "Deleting "+s.name, s.name+" is deleted")
 		},
 	}
 }
 
 // snapshotRevertCmd puts a volume, or a whole machine, back to a snapshot.
 func snapshotRevertCmd(r *run, ofMachine bool) *cobra.Command {
-	what, short := "its volume", "Put a volume back to a snapshot (what was written since is lost)"
+	short := "Put a volume back to a snapshot (what was written since is lost)"
 	if ofMachine {
-		what, short = "its VM", "Put a VM back to a snapshot (what changed since is lost)"
+		short = "Put a VM back to a snapshot (what changed since is lost)"
 	}
 	return &cobra.Command{
 		Use:               "revert <snapshot>",
@@ -370,23 +391,23 @@ func snapshotRevertCmd(r *run, ofMachine bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resolveID, revert := c.ResolveSnapshotID, c.RevertSnapshot
+			revert := c.RevertSnapshot
 			if ofMachine {
-				resolveID, revert = c.ResolveMachineSnapshotID, c.RevertMachineSnapshot
+				revert = c.RevertMachineSnapshot
 			}
-			id, err := resolveID(cmd.Context(), args[0])
+			s, err := findSnapshot(cmd.Context(), c, args[0], ofMachine)
 			if err != nil {
 				return err
 			}
-			if err := r.confirm(fmt.Sprintf("Revert %s to %s? What changed since is lost.", what, args[0]),
-				"reverting overwrites data"); err != nil {
+			if err := r.confirm(fmt.Sprintf("Revert %s to its snapshot %s, taken %s? What changed since is lost.",
+				s.of, s.name, s.taken), "reverting overwrites data"); err != nil {
 				return err
 			}
-			accepted, err := revert(cmd.Context(), id)
+			accepted, err := revert(cmd.Context(), s.id)
 			if err != nil {
 				return err
 			}
-			return r.storageJob(cmd.Context(), c, accepted, "Reverting to "+args[0], "Reverted to "+args[0])
+			return r.storageJob(cmd.Context(), c, accepted, "Reverting "+s.of+" to "+s.name, s.of+" is back to "+s.name)
 		},
 	}
 }

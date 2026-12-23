@@ -67,16 +67,13 @@ func (c *Client) ListSnapshots(ctx context.Context, volumeID string, opts ListOp
 	return listAll[Snapshot](ctx, c, "/snapshots", opts)
 }
 
-// ResolveSnapshotID turns a volume snapshot's name or id into its id.
-func (c *Client) ResolveSnapshotID(ctx context.Context, snapshot string) (string, error) {
-	if IsID(snapshot) {
-		return snapshot, nil
-	}
+// FindSnapshot reads one volume snapshot by its name or id.
+func (c *Client) FindSnapshot(ctx context.Context, snapshot string) (*Snapshot, error) {
 	snaps, err := c.ListSnapshots(ctx, "", ListOptions{})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return resolve(snaps, snapshot, "snapshot", func(s Snapshot) (string, string) { return s.ID, s.Name })
+	return findRef(snaps, snapshot, "snapshot", func(s Snapshot) (string, string) { return s.ID, s.Name })
 }
 
 // CreateSnapshot snapshots a volume (id). It needs an idempotency key.
@@ -104,24 +101,21 @@ func (c *Client) ListMachineSnapshots(ctx context.Context, machineID string, opt
 	return listAll[MachineSnapshot](ctx, c, "/machine-snapshots", opts)
 }
 
-// ResolveMachineSnapshotID turns a machine snapshot's name or id into its id.
-// The API's name filter sees only CloudStack's name, so this lists them all
-// and matches the name a person gave first.
-func (c *Client) ResolveMachineSnapshotID(ctx context.Context, snapshot string) (string, error) {
-	if IsID(snapshot) {
-		return snapshot, nil
-	}
+// FindMachineSnapshot reads one machine snapshot by its name or id. The API's
+// name filter sees only CloudStack's name, so this lists them all and matches
+// the name a person gave first.
+func (c *Client) FindMachineSnapshot(ctx context.Context, snapshot string) (*MachineSnapshot, error) {
 	snaps, err := c.ListMachineSnapshots(ctx, "", ListOptions{})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	id, err := resolve(snaps, snapshot, "machine_snapshot", func(s MachineSnapshot) (string, string) { return s.ID, s.Label() })
+	found, err := findRef(snaps, snapshot, "machine_snapshot", func(s MachineSnapshot) (string, string) { return s.ID, s.Label() })
 	if IsCode(err, "unknown_machine_snapshot") {
-		if byName, err2 := resolve(snaps, snapshot, "machine_snapshot", func(s MachineSnapshot) (string, string) { return s.ID, s.Name }); err2 == nil {
+		if byName, err2 := findRef(snaps, snapshot, "machine_snapshot", func(s MachineSnapshot) (string, string) { return s.ID, s.Name }); err2 == nil {
 			return byName, nil
 		}
 	}
-	return id, err
+	return found, err
 }
 
 // CreateMachineSnapshot is the body of POST /machine-snapshots.
